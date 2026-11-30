@@ -1109,7 +1109,6 @@ internal static class Program
             ("FastBomber1", "Alkyon AB-4", false, AirbrakePath.Split, true, 0f, 4, 0.9f, 1f),
             ("Multirole1", "KR-67 Ifrit", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
             ("P_Trisurface1", "FS-3 Ternion", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
-            ("PB22Trident", "PB-22 Trident", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
             ("QuadVTOL1", "VL-49 Tarantula", true, AirbrakePath.None, false, null, null, null, null),
             ("Fighter1", "FS-12 Revoker", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
             ("SmallFighter1", "FS-20 Vortex", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
@@ -1150,7 +1149,7 @@ internal static class Program
             "Aryx_LightFighter1", "Aryx_PropAttacker1", "P_Trisurface1",
             "Aryx_F22E_StrikeRaptor",
             "1509_palafighter1",
-            "A19H", "baanish_centurion", "baanish_icarus", "PB22Trident",
+            "A19H", "baanish_centurion", "baanish_icarus",
         };
         foreach (var id in detentedIds)
         {
@@ -1693,7 +1692,6 @@ internal static class Program
             ("Aryx_LightFighter1", 2, 0.9f, 0.9f),
             ("P_Trisurface1", 2, 0.9f, 0.9f),
             ("baanish_icarus", 1, 0.9f, 0.9f),
-            ("PB22Trident", 2, 0.9f, 0.9f),
         };
 
         foreach (var (id, count, start, boundary) in expectedCounts)

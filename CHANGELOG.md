@@ -2,8 +2,9 @@
 
 ## 0.5.2
 
-- Adds presets for the F-204 Icarus II 0.4.2 (component airbrake, one afterburner nozzle at `0.9..1.0`), the PB-22 Trident 1.2.2 (split airbrake, two afterburner nozzles at `0.9..1.0`), and the MRB-100 Centurion 0.2.0 and A-19H Brawler 0.1.0 (split airbrake, no afterburner).
+- Adds presets for the F-204 Icarus II 0.4.2 (component airbrake, one afterburner nozzle at `0.9..1.0`), and the MRB-100 Centurion 0.2.0 and A-19H Brawler 0.1.0 (split airbrake, no afterburner).
 - Rechecks the latest MC-260 1.2.4, F-16M 1.2.5, F-22E 1.0.5, F-99 1.1.4, FS-41 1.2.0, OA-27 1.0.3, FS-3 1.0.1, and KR-33 1.0.2 releases: their aircraft IDs, airbrake paths, nozzle counts, and ranges still match the existing presets.
+- An automated in-game framework check on Nuclear Option 0.34.6, Steam build 26327221, loaded each new aircraft with Detents 0.5.2 and Blueprinter 2.1.1 in an isolated profile. The live log confirmed each preset's components. The F-204 stopped at MIL and at idle with 2,000 ms holds, released on continued input, then released with the default 200 ms holds. The MRB-100 and A-19H reached full throttle with no MIL stop, then stopped at idle and released the same way. No person has flown these aircraft with this build, and multiplayer behavior remains unverified.
 
 ## 0.5.1
 
