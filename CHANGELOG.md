@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Adds presets for the F-204 Icarus II 0.4.2 (component airbrake, one afterburner nozzle at `0.9..1.0`), the PB-22 Trident 1.2.2 (split airbrake, two afterburner nozzles at `0.9..1.0`), and the MRB-100 Centurion 0.2.0 and A-19H Brawler 0.1.0 (split airbrake, no afterburner).
+- Rechecks the latest MC-260 1.2.4, F-16M 1.2.5, F-22E 1.0.5, F-99 1.1.4, FS-41 1.2.0, OA-27 1.0.3, FS-3 1.0.1, and KR-33 1.0.2 releases: their aircraft IDs, airbrake paths, nozzle counts, and ranges still match the existing presets.
+
 ## 0.5.1
 
 - Adds a preset for Phoenix1509's KR-33 Agni 1.0.1, with a component airbrake and one afterburner nozzle at `0.9..1.0`.

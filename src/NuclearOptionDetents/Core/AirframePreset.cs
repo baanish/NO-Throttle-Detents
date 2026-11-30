@@ -195,6 +195,7 @@ internal static class AirframePresetCatalog
     private static readonly AirframePreset[] Presets =
     {
         new("1509_palafighter1", "KR-33 Agni", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
+        new("A19H", "A-19H Brawler", false, AirbrakePath.Split, false, 0f, null, null, null),
         new("AttackHelo1", "SAH-46 Chicane", true, AirbrakePath.None, false, null, null, null, null),
         new("Aryx_CargoPlane1", "MC-260 Chimera", false, AirbrakePath.Split, false, 0f, null, null, null),
         new("Aryx_F16M_KingViper", "F-16M King Viper", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
@@ -203,6 +204,8 @@ internal static class AirframePresetCatalog
         new("Aryx_Interceptor1", "FS-41 Eclipse", false, AirbrakePath.Component, true, 0f, 2, 0.9f, 1f),
         new("Aryx_LightFighter1", "F-99 Shrike", false, AirbrakePath.Component, true, 0f, 2, 0.9f, 1f),
         new("Aryx_PropAttacker1", "OA-27 Cavalier", false, AirbrakePath.Split, false, 0f, null, null, null),
+        new("baanish_centurion", "MRB-100 Centurion", false, AirbrakePath.Split, false, 0f, null, null, null),
+        new("baanish_icarus", "F-204 Icarus II", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
         new("CAS1", "A-19 Brawler", false, AirbrakePath.Split, false, 0f, null, null, null),
         new("COIN", "CI-22 Cricket", false, AirbrakePath.None, false, null, null, null, null),
         new("Darkreach", "SFB-81 Darkreach", false, AirbrakePath.Split, false, 0f, null, null, null),
@@ -210,6 +213,7 @@ internal static class AirframePresetCatalog
         new("FastBomber1", "Alkyon AB-4", false, AirbrakePath.Split, true, 0f, 4, 0.9f, 1f),
         new("Multirole1", "KR-67 Ifrit", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
         new("P_Trisurface1", "FS-3 Ternion", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
+        new("PB22Trident", "PB-22 Trident", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
         new("QuadVTOL1", "VL-49 Tarantula", true, AirbrakePath.None, false, null, null, null, null),
         new("Fighter1", "FS-12 Revoker", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
         new("SmallFighter1", "FS-20 Vortex", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),

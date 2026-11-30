@@ -1,8 +1,8 @@
 # Airframe presets
 
 `AirframePresetCatalog` in `src/NuclearOptionDetents/Core/AirframePreset.cs`
-holds 21 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
-case. 16 of them are non-collective with an airbrake or afterburner and get
+holds 25 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
+case. 20 of them are non-collective with an airbrake or afterburner and get
 detents. The 3 collective aircraft and the 2 with neither system stay vanilla.
 An ID with no preset stays vanilla unless the player enables a custom profile
 for it.
@@ -47,14 +47,18 @@ FS-20, KR-67, and AB-4. Live QA in 0.3.0 covered all 13 on Steam build
 
 | Add-on | Version inspected | `jsonKey` | Airframe | Airbrake | Afterburner |
 | --- | --- | --- | --- | --- | --- |
-| Aryx MC260 Chimera | 1.1.9 | `Aryx_CargoPlane1` | MC-260 Chimera | split | no |
-| Aryx F-16M | 1.2.3 | `Aryx_F16M_KingViper` | F-16M King Viper | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
-| Aryx F-22E | 1.0.0 | `Aryx_F22E_StrikeRaptor` | F-22E Strike Raptor | Airbrake component | yes (`0.950000..1.000000`, 2 nozzles) |
-| Aryx F-99 Shrike | 1.1.2 | `Aryx_LightFighter1` | F-99 Shrike | Airbrake component | yes (`0.900000..1.000000`, 2 nozzles) |
-| Aryx FS-41 Eclipse | 1.1.6 | `Aryx_Interceptor1` | FS-41 Eclipse | Airbrake component | yes (`0.900000..1.000000`, 2 nozzles) |
-| Aryx OA-27 Cavalier | 1.0.0 | `Aryx_PropAttacker1` | OA-27 Cavalier | split | no |
+| Aryx MC260 Chimera | 1.2.4 | `Aryx_CargoPlane1` | MC-260 Chimera | split | no |
+| Aryx F-16M | 1.2.5 | `Aryx_F16M_KingViper` | F-16M King Viper | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
+| Aryx F-22E | 1.0.5 | `Aryx_F22E_StrikeRaptor` | F-22E Strike Raptor | Airbrake component | yes (`0.950000..1.000000`, 2 nozzles) |
+| Aryx F-99 Shrike | 1.1.4 | `Aryx_LightFighter1` | F-99 Shrike | Airbrake component | yes (`0.900000..1.000000`, 2 nozzles) |
+| Aryx FS-41 Eclipse | 1.2.0 | `Aryx_Interceptor1` | FS-41 Eclipse | Airbrake component | yes (`0.900000..1.000000`, 2 nozzles) |
+| Aryx OA-27 Cavalier | 1.0.3 | `Aryx_PropAttacker1` | OA-27 Cavalier | split | no |
 | FS-3 Ternion | 1.0.1 | `P_Trisurface1` | FS-3 Ternion | split | yes (`0.900000..1.000000`, 2 nozzles) |
-| Phoenix1509 KR-33 | 1.0.1 | `1509_palafighter1` | KR-33 Agni | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
+| Phoenix1509 KR-33 | 1.0.2 | `1509_palafighter1` | KR-33 Agni | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
+| baanish A-19H Brawler | 0.1.0 | `A19H` | A-19H Brawler | split | no |
+| baanish F-204 Icarus II | 0.4.2 | `baanish_icarus` | F-204 Icarus II | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
+| baanish MRB-100 Centurion | 0.2.0 | `baanish_centurion` | MRB-100 Centurion | split | no |
+| PB-22 Trident | 1.2.2 | `PB22Trident` | PB-22 Trident | split | yes (`0.900000..1.000000`, 2 nozzles) |
 
 These values come from inspecting the serialized `AircraftDefinition.jsonKey`,
 `Airbrake`, positive `ControlSurface.maxSplit`, and `JetNozzle.afterburners`
@@ -67,6 +71,27 @@ The KR-33 1.0.1 capture used UnityPy 1.21.3 to inspect
 It has one owned `Airbrake`, no positive `ControlSurface.maxSplit`, one
 `JetNozzle` stage at `0.8999999761581421..1.0`, and `takeoffDistance=600`,
 which selects non-collective controls in the inspected game.
+
+The A-19H, F-204, MRB-100, and PB-22 captures used the same UnityPy reader.
+The PB-22 bundle is embedded in `PB22Trident.dll` and was read from the
+extracted resource. Each bundle has one `AircraftDefinition` for its own
+aircraft and a nonzero `takeoffDistance`, which selects non-collective
+controls. The A-19H has no public release yet; its row is from the 0.1.0
+development build.
+
+| Bundle | SHA-256 | Captured components |
+| --- | --- | --- |
+| `a19h_0.1.0.nobp` | `2E4EF58D5A3CE225DF86CF193980C30D3DA2855CF1FA6F35E30066D38F501ABA` | no `Airbrake`, 2 `ControlSurface` at `maxSplit=45`, 2 `JetNozzle` without afterburner stages |
+| `icarus_0.4.2.nobp` | `F61B9FA76F945A15C8DAF3277B8E594739B01510887AB335E738CA2127406020` | 1 owned `Airbrake`, no positive `maxSplit`, 1 `JetNozzle` stage at `0.8999999761581421..1.0` |
+| `centurion_0.2.0.nobp` | `58496FEF5274F10476751914FFA14AFD173C5613C1D6D350E41A7D74B21712CD` | no `Airbrake`, 4 `ControlSurface` at `maxSplit=50`, 2 `JetNozzle` without afterburner stages |
+| `PB22Trident.dll` 1.2.2 | `9A34BCB4B75A3F6E17981B208611673FB97ABFDEA2F0A8137AB088925629918C` | no `Airbrake`, 2 `ControlSurface` at `maxSplit=45`, 2 `JetNozzle` components, each with one stage at `0.8999999761581421..1.0` |
+
+A recheck of the latest add-on releases read the same `jsonKey`, airbrake
+path, nozzle count, and range as each existing preset: MC-260 1.2.4, F-16M
+1.2.5, F-22E 1.0.5, F-99 1.1.4, FS-41 1.2.0, OA-27 1.0.3, FS-3 1.0.1, and
+KR-33 1.0.2
+(`1509_PalaFighter1_1.0.2.nobp`, SHA-256
+`8ABF5A283498E329A82E5CBEB61105869538FDA737BE7CAEC3092A36F8A77B99`).
 
 Manual checks in [CHANGELOG.md](../CHANGELOG.md), all on Steam build 24724372:
 0.4.0 loaded the MC-260, F-16M, F-99, FS-41, OA-27, and FS-3 and confirmed

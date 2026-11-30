@@ -1092,6 +1092,7 @@ internal static class Program
         var expected = new (string Id, string Name, bool Collective, AirbrakePath AirbrakePath, bool Afterburner, float? IdleBoundary, int? Nozzles, float? AbStart, float? AbEnd)[]
         {
             ("1509_palafighter1", "KR-33 Agni", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
+            ("A19H", "A-19H Brawler", false, AirbrakePath.Split, false, 0f, null, null, null),
             ("AttackHelo1", "SAH-46 Chicane", true, AirbrakePath.None, false, null, null, null, null),
             ("Aryx_CargoPlane1", "MC-260 Chimera", false, AirbrakePath.Split, false, 0f, null, null, null),
             ("Aryx_F16M_KingViper", "F-16M King Viper", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
@@ -1099,6 +1100,8 @@ internal static class Program
             ("Aryx_Interceptor1", "FS-41 Eclipse", false, AirbrakePath.Component, true, 0f, 2, 0.9f, 1f),
             ("Aryx_LightFighter1", "F-99 Shrike", false, AirbrakePath.Component, true, 0f, 2, 0.9f, 1f),
             ("Aryx_PropAttacker1", "OA-27 Cavalier", false, AirbrakePath.Split, false, 0f, null, null, null),
+            ("baanish_centurion", "MRB-100 Centurion", false, AirbrakePath.Split, false, 0f, null, null, null),
+            ("baanish_icarus", "F-204 Icarus II", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
             ("CAS1", "A-19 Brawler", false, AirbrakePath.Split, false, 0f, null, null, null),
             ("COIN", "CI-22 Cricket", false, AirbrakePath.None, false, null, null, null, null),
             ("Darkreach", "SFB-81 Darkreach", false, AirbrakePath.Split, false, 0f, null, null, null),
@@ -1106,6 +1109,7 @@ internal static class Program
             ("FastBomber1", "Alkyon AB-4", false, AirbrakePath.Split, true, 0f, 4, 0.9f, 1f),
             ("Multirole1", "KR-67 Ifrit", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
             ("P_Trisurface1", "FS-3 Ternion", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
+            ("PB22Trident", "PB-22 Trident", false, AirbrakePath.Split, true, 0f, 2, 0.9f, 1f),
             ("QuadVTOL1", "VL-49 Tarantula", true, AirbrakePath.None, false, null, null, null, null),
             ("Fighter1", "FS-12 Revoker", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
             ("SmallFighter1", "FS-20 Vortex", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
@@ -1146,6 +1150,7 @@ internal static class Program
             "Aryx_LightFighter1", "Aryx_PropAttacker1", "P_Trisurface1",
             "Aryx_F22E_StrikeRaptor",
             "1509_palafighter1",
+            "A19H", "baanish_centurion", "baanish_icarus", "PB22Trident",
         };
         foreach (var id in detentedIds)
         {
@@ -1687,6 +1692,8 @@ internal static class Program
             ("Aryx_Interceptor1", 2, 0.9f, 0.9f),
             ("Aryx_LightFighter1", 2, 0.9f, 0.9f),
             ("P_Trisurface1", 2, 0.9f, 0.9f),
+            ("baanish_icarus", 1, 0.9f, 0.9f),
+            ("PB22Trident", 2, 0.9f, 0.9f),
         };
 
         foreach (var (id, count, start, boundary) in expectedCounts)
