@@ -97,9 +97,11 @@ detent, and an MC-260 ground roll confirmed that its thrust reverser still
 works. The reverser stays under the add-on's own Brake-plus-throttle controls,
 and this mod does not patch it. 0.4.3 flight-checked the F-22E MIL stop.
 0.5.1 play-tested the KR-33; its live log confirmed the component airbrake
-and matching afterburner nozzle. 0.5.2 ran an automated in-game check of the
-F-204, MRB-100, and A-19H on Steam build 26327221; each live log confirmed
-the preset's components.
+and matching afterburner nozzle.
+
+0.5.2 ran an automated in-game check of the F-204, MRB-100, and A-19H on Steam
+build 26327221. The live logs confirmed each airbrake path and the F-204's
+matching afterburner nozzle.
 
 ### F-22E stops at MIL, not at its nozzle start
 
