@@ -1,8 +1,8 @@
 # Airframe presets
 
 `AirframePresetCatalog` in `src/NuclearOptionDetents/Core/AirframePreset.cs`
-holds 24 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
-case. 19 of them are non-collective with an airbrake or afterburner and get
+holds 23 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
+case. 18 of them are non-collective with an airbrake or afterburner and get
 detents. The 3 collective aircraft and the 2 with neither system stay vanilla.
 An ID with no preset stays vanilla unless the player enables a custom profile
 for it.
@@ -55,7 +55,6 @@ FS-20, KR-67, and AB-4. Live QA in 0.3.0 covered all 13 on Steam build
 | Aryx OA-27 Cavalier | 1.0.3 | `Aryx_PropAttacker1` | OA-27 Cavalier | split | no |
 | FS-3 Ternion | 1.0.1 | `P_Trisurface1` | FS-3 Ternion | split | yes (`0.900000..1.000000`, 2 nozzles) |
 | Phoenix1509 KR-33 | 1.0.2 | `1509_palafighter1` | KR-33 Agni | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
-| baanish A-19H Brawler | 0.1.0 | `A19H` | A-19H Brawler | split | no |
 | baanish F-204 Icarus II | 0.4.2 | `baanish_icarus` | F-204 Icarus II | Airbrake component | yes (`0.900000..1.000000`, 1 nozzle) |
 | baanish MRB-100 Centurion | 0.2.0 | `baanish_centurion` | MRB-100 Centurion | split | no |
 
@@ -71,15 +70,12 @@ It has one owned `Airbrake`, no positive `ControlSurface.maxSplit`, one
 `JetNozzle` stage at `0.8999999761581421..1.0`, and `takeoffDistance=600`,
 which selects non-collective controls in the inspected game.
 
-The A-19H, F-204, and MRB-100 captures used the same UnityPy reader. Each
-bundle has one `AircraftDefinition` for its own
-aircraft and a nonzero `takeoffDistance`, which selects non-collective
-controls. The A-19H has no public release yet; its row is from the 0.1.0
-development build.
+The F-204 and MRB-100 captures used the same UnityPy reader. Each bundle has
+one `AircraftDefinition` for its own aircraft and a nonzero `takeoffDistance`,
+which selects non-collective controls.
 
 | Bundle | SHA-256 | Captured components |
 | --- | --- | --- |
-| `a19h_0.1.0.nobp` | `2E4EF58D5A3CE225DF86CF193980C30D3DA2855CF1FA6F35E30066D38F501ABA` | no `Airbrake`, 2 `ControlSurface` at `maxSplit=45`, 2 `JetNozzle` without afterburner stages |
 | `icarus_0.4.2.nobp` | `F61B9FA76F945A15C8DAF3277B8E594739B01510887AB335E738CA2127406020` | 1 owned `Airbrake`, no positive `maxSplit`, 1 `JetNozzle` stage at `0.8999999761581421..1.0` |
 | `centurion_0.2.0.nobp` | `58496FEF5274F10476751914FFA14AFD173C5613C1D6D350E41A7D74B21712CD` | no `Airbrake`, 4 `ControlSurface` at `maxSplit=50`, 2 `JetNozzle` without afterburner stages |
 
@@ -99,8 +95,8 @@ and this mod does not patch it. 0.4.3 flight-checked the F-22E MIL stop.
 0.5.1 play-tested the KR-33; its live log confirmed the component airbrake
 and matching afterburner nozzle.
 
-0.5.2 ran an automated in-game check of the F-204, MRB-100, and A-19H on Steam
-build 26327221. The live logs confirmed each airbrake path and the F-204's
+0.5.2 ran an automated in-game check of the F-204 and MRB-100 on Steam build
+26327221. The live logs confirmed each airbrake path and the F-204's
 matching afterburner nozzle.
 
 ### F-22E stops at MIL, not at its nozzle start

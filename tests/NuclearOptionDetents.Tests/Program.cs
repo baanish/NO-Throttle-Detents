@@ -1092,7 +1092,6 @@ internal static class Program
         var expected = new (string Id, string Name, bool Collective, AirbrakePath AirbrakePath, bool Afterburner, float? IdleBoundary, int? Nozzles, float? AbStart, float? AbEnd)[]
         {
             ("1509_palafighter1", "KR-33 Agni", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
-            ("A19H", "A-19H Brawler", false, AirbrakePath.Split, false, 0f, null, null, null),
             ("AttackHelo1", "SAH-46 Chicane", true, AirbrakePath.None, false, null, null, null, null),
             ("Aryx_CargoPlane1", "MC-260 Chimera", false, AirbrakePath.Split, false, 0f, null, null, null),
             ("Aryx_F16M_KingViper", "F-16M King Viper", false, AirbrakePath.Component, true, 0f, 1, 0.9f, 1f),
@@ -1149,7 +1148,7 @@ internal static class Program
             "Aryx_LightFighter1", "Aryx_PropAttacker1", "P_Trisurface1",
             "Aryx_F22E_StrikeRaptor",
             "1509_palafighter1",
-            "A19H", "baanish_centurion", "baanish_icarus",
+            "baanish_centurion", "baanish_icarus",
         };
         foreach (var id in detentedIds)
         {
