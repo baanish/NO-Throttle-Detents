@@ -120,8 +120,9 @@ Auto Hover bypasses the detents and the sensitivity multiplier while it is on.
 
 ## Multiplayer
 
-Multiplayer use is unverified. Server hosts and moderators may prohibit
-BepInEx or this mod. The mod runs only on your client and does not touch
+The mod has been tested in player-hosted and dedicated-server multiplayer
+games with no issues. Server hosts and moderators may prohibit BepInEx or
+this mod. The mod runs only on your client and does not touch
 networking, weapons, or other players' aircraft.
 
 ## Testing status
