@@ -82,6 +82,8 @@ public static class ThrottleBoundaryHold
     // without producing a visible gap from idle or full dry power.
     public const double InwardOffset = 0.0001;
     private const double ParkedValueTolerance = 0.00005;
+    /// <summary>Distance from a boundary that still covers the parked throttle after float rounding.</summary>
+    public const double ParkedEndpointTolerance = InwardOffset + ParkedValueTolerance;
 
     /// <summary>
     /// Passes throttle through untouched unless a locked boundary applies and the command is still

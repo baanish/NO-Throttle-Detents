@@ -2065,6 +2065,16 @@ internal static class Program
         interrupted.CancelPendingHolds();
         Equal(EndpointDetentState.Holding, interrupted.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase)).AfterburnerState);
 
+        var narrow = new DetentRuntime(200, 200, 0.00001, 0.02, 0, 1, 200, 200, idleHoldReleases: false, afterburnerHoldReleases: false);
+        var parkedIdle = ThrottleBoundaryHold.InwardOffset;
+        var parkedAfterburner = 1 - ThrottleBoundaryHold.InwardOffset;
+        narrow.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
+        narrow.Update(new DetentRuntimeInput(0.05, parkedIdle, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Unlocked, narrow.Update(new DetentRuntimeInput(0.1, parkedIdle, ThrottleCommand.Decrease)).IdleState);
+        narrow.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase));
+        narrow.Update(new DetentRuntimeInput(0.25, parkedAfterburner, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Unlocked, narrow.Update(new DetentRuntimeInput(0.3, parkedAfterburner, ThrottleCommand.Increase)).AfterburnerState);
+
         var suspended = DoubleTapRuntime(afterburner: false, airbrake: true, holdToRelease: false);
         suspended.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
         suspended.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral));

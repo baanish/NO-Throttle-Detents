@@ -153,7 +153,11 @@ public sealed class EndpointDetent
             Reset();
         }
 
-        bool atEndpoint = IsAtEndpoint(input.Throttle);
+        // A press in progress or an armed tap also accepts the parked throttle, which a tolerance below the
+        // parking offset would read as off the stop. Starting a fresh hold still needs the tolerance.
+        bool atEndpoint = IsAtEndpoint(input.Throttle) ||
+                          (_state == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime)) &&
+                          Math.Abs(input.Throttle - _boundary) <= ThrottleBoundaryHold.ParkedEndpointTolerance;
         bool movedAway = _direction == DetentDirection.Lower
             ? input.Throttle > _boundary + _resetHysteresis
             : input.Throttle < _boundary - _resetHysteresis;
