@@ -180,10 +180,10 @@ public sealed class EndpointDetent
         if (!ThrottleCommands.IsDirection(input.Command, _direction))
         {
             // Releasing a press shorter than the hold time at the stop is the first tap of a double tap. The press
-            // lasts until this release sample; a press seen on one frame only is always a tap.
+            // lasts until this release sample.
             var pressSeconds = _elapsedSeconds + Math.Max(0, input.SimulationTime - _lastSimulationTime);
             var tapReleaseTime = _state != EndpointDetentState.Holding ? _tapReleaseTime
-                : _elapsedSeconds <= 0 || pressSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
+                : pressSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
                 : double.NaN;
             Reset();
             _tapReleaseTime = tapReleaseTime;
@@ -252,9 +252,10 @@ public sealed class EndpointDetent
         _hasLastSimulationTime = false;
     }
 
+    /// <summary>Clears a pending hold or an armed double tap, keeping an unlocked latch.</summary>
     public void CancelPendingHold()
     {
-        if (_state == EndpointDetentState.Holding)
+        if (_state == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime))
         {
             Reset();
         }
