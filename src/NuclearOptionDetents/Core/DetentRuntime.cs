@@ -154,8 +154,6 @@ public sealed class DetentRuntime
 
         if (input.SuspendState)
         {
-            // A custom detent hides reversals from the endpoints, so a tap armed before it cannot count after it.
-            CancelPendingHolds();
             _snapshot = CreateSnapshot(
                 bypassed: false,
                 airbrakeInhibited: false,

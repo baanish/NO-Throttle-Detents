@@ -98,8 +98,7 @@ The window runs from letting go of the first tap to pressing the second. A
 slower second tap still stops at the detent. Holding the key still passes the
 detent after its hold time. Turn `HoldToRelease` off and a detent with double
 tap on opens only on a double tap, and the HUD shows it as locked. A first
-tap counts only when it is shorter than that detent's hold time or the game
-sees it on a single frame. A detent
+tap counts only when it is shorter than that detent's hold time. A detent
 without double tap always keeps its hold, a hold time of 0 still lets the
 throttle through on the first push, and custom detents always need the hold.
 

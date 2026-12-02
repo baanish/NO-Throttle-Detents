@@ -153,11 +153,7 @@ public sealed class EndpointDetent
             Reset();
         }
 
-        // A press in progress or an armed tap also accepts the parked throttle, which a tolerance below the
-        // parking offset would read as off the stop. Starting a fresh hold still needs the tolerance.
-        bool atEndpoint = IsAtEndpoint(input.Throttle) ||
-                          (_state == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime)) &&
-                          Math.Abs(input.Throttle - _boundary) <= ThrottleBoundaryHold.ParkedEndpointTolerance;
+        bool atEndpoint = IsAtEndpoint(input.Throttle);
         bool movedAway = _direction == DetentDirection.Lower
             ? input.Throttle > _boundary + _resetHysteresis
             : input.Throttle < _boundary - _resetHysteresis;
@@ -183,13 +179,9 @@ public sealed class EndpointDetent
 
         if (!ThrottleCommands.IsDirection(input.Command, _direction))
         {
-            // Releasing a press shorter than the hold time at the stop is the first tap of a double tap. The press
-            // lasts until this release sample. A press seen on one frame only is always a tap: frame sampling cannot
-            // tell it from a longer press on a slow frame, and rejecting it would leave a hold time shorter than one
-            // frame with no way through when holds do not release.
-            var pressSeconds = _elapsedSeconds + Math.Max(0, input.SimulationTime - _lastSimulationTime);
+            // Releasing a press shorter than the hold time at the stop is the first tap of a double tap.
             var tapReleaseTime = _state != EndpointDetentState.Holding ? _tapReleaseTime
-                : _elapsedSeconds <= 0 || pressSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
+                : _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
                 : double.NaN;
             Reset();
             _tapReleaseTime = tapReleaseTime;
