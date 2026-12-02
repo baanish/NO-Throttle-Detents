@@ -49,8 +49,8 @@ Modifier, disabled flight controls, pause, pilot strength below `0.2`, or a
 lost input reference cancels an unfinished hold.
 
 With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a double tap skips
-that end's dwell. Releasing a press shorter than the hold time at the
-boundary arms the detent, and a new command toward the same boundary within
+that end's dwell. Releasing a press shorter than the hold time, or one seen
+on a single frame, at the boundary arms the detent, and a new command toward the same boundary within
 `DoubleTapMilliseconds` of that release unlocks it on that frame, the same
 path as a zero dwell. Any other cancellation disarms it. Both toggles are off
 by default, and custom detents still need the full hold. With `HoldToRelease`
