@@ -81,20 +81,28 @@ public sealed class DetentRuntime
         double endpointEpsilon = 0.001,
         double resetHysteresis = 0.02,
         double idleBoundary = 0,
-        double afterburnerBoundary = 1)
+        double afterburnerBoundary = 1,
+        double idleDoubleTapMilliseconds = 0,
+        double afterburnerDoubleTapMilliseconds = 0,
+        bool idleHoldReleases = true,
+        bool afterburnerHoldReleases = true)
     {
         IdleDetent = new EndpointDetent(
             DetentDirection.Lower,
             Math.Max(0, idleHoldMilliseconds) / 1000.0,
             idleBoundary,
             endpointEpsilon,
-            resetHysteresis);
+            resetHysteresis,
+            Math.Max(0, idleDoubleTapMilliseconds) / 1000.0,
+            idleHoldReleases);
         AfterburnerDetent = new EndpointDetent(
             DetentDirection.Upper,
             Math.Max(0, afterburnerHoldMilliseconds) / 1000.0,
             afterburnerBoundary,
             endpointEpsilon,
-            resetHysteresis);
+            resetHysteresis,
+            Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
+            afterburnerHoldReleases);
         _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
     }
 
@@ -204,16 +212,24 @@ public sealed class DetentRuntime
         double idleHoldMilliseconds,
         double afterburnerHoldMilliseconds,
         double endpointEpsilon,
-        double resetHysteresis)
+        double resetHysteresis,
+        double idleDoubleTapMilliseconds = 0,
+        double afterburnerDoubleTapMilliseconds = 0,
+        bool idleHoldReleases = true,
+        bool afterburnerHoldReleases = true)
     {
         IdleDetent.Reconfigure(
             Math.Max(0, idleHoldMilliseconds) / 1000.0,
             endpointEpsilon,
-            resetHysteresis);
+            resetHysteresis,
+            Math.Max(0, idleDoubleTapMilliseconds) / 1000.0,
+            idleHoldReleases);
         AfterburnerDetent.Reconfigure(
             Math.Max(0, afterburnerHoldMilliseconds) / 1000.0,
             endpointEpsilon,
-            resetHysteresis);
+            resetHysteresis,
+            Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
+            afterburnerHoldReleases);
         _snapshot = CreateSnapshot(
             _snapshot.IsBypassed,
             _snapshot.AirbrakeInhibited,

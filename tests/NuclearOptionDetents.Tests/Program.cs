@@ -1,3 +1,4 @@
+using NuclearOptionDetents.Config;
 using NuclearOptionDetents.Core;
 using NuclearOptionDetents.Diagnostics;
 
@@ -106,6 +107,18 @@ internal static class Program
             ("disabled capability does not block readiness", DisabledCapabilityDoesNotBlockReadiness),
             ("low-frequency observer gap counts elapsed dwell", LowFrequencyObserverGapCountsElapsedDwell),
             ("explicit cancellation resets pending holds", ExplicitCancellationResetsPendingHolds),
+            ("double tap at full dry unlocks afterburner", DoubleTapAtFullDryUnlocksAfterburner),
+            ("double tap at idle unlocks airbrake", DoubleTapAtIdleUnlocksAirbrake),
+            ("slow second tap still holds", SlowSecondTapStillHolds),
+            ("double tap leaves the hold release unchanged", DoubleTapLeavesHoldReleaseUnchanged),
+            ("double tap toggles gate each end independently", DoubleTapTogglesGateEachEndIndependently),
+            ("both double tap toggles off keep hold only", BothDoubleTapTogglesOffKeepHoldOnly),
+            ("hold to release off waits for a double tap", HoldToReleaseOffWaitsForDoubleTap),
+            ("hold to release off keeps the hold without double tap", HoldToReleaseOffKeepsHoldWithoutDoubleTap),
+            ("indicator shows lock when the hold does not release", IndicatorShowsLockWhenHoldDoesNotRelease),
+            ("double tap window follows low frame rate time", DoubleTapWindowFollowsLowFrameRateTime),
+            ("interruption disarms a double tap", InterruptionDisarmsDoubleTap),
+            ("runtime reconfigure updates double tap window", RuntimeReconfigureUpdatesDoubleTapWindow),
             ("output mapping follows configured mode", OutputMappingFollowsConfiguredMode),
             ("sensitivity scales observed vanilla movement", SensitivityScalesObservedVanillaMovement),
             ("vanilla deadzone remains unchanged", VanillaDeadzoneRemainsUnchanged),
@@ -1953,6 +1966,235 @@ internal static class Program
         runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
         runtime.Update(new DetentRuntimeInput(0.1, 0, ThrottleCommand.Decrease));
         runtime.Update(new DetentRuntimeInput(0.2, 0, ThrottleCommand.Decrease));
+    }
+
+    private static DetentRuntime DoubleTapRuntime(double windowMilliseconds = 200) =>
+        new(200, 200, 0.001, 0.02, 0, 1, windowMilliseconds, windowMilliseconds);
+
+    private static DetentRuntime DoubleTapRuntime(bool afterburner, bool airbrake, bool holdToRelease = true)
+    {
+        var settings = new EffectiveSettings(
+            true, false, true, 1f, true, 200, true, 200, afterburner, airbrake, holdToRelease, 200, 0.001f, 0.02f,
+            CustomAirframeConfig.Disabled);
+        return new DetentRuntime(
+            settings.IdleHoldMilliseconds,
+            settings.AfterburnerHoldMilliseconds,
+            settings.EndpointEpsilon,
+            settings.ResetHysteresis,
+            0,
+            1,
+            settings.IdleDoubleTapMilliseconds,
+            settings.AfterburnerDoubleTapMilliseconds,
+            settings.IdleHoldReleases,
+            settings.AfterburnerHoldReleases);
+    }
+
+    private static EndpointDetentState DoubleTapAtFullDry(DetentRuntime runtime)
+    {
+        runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        runtime.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        return runtime.Update(new DetentRuntimeInput(0.15, 1, ThrottleCommand.Increase)).AfterburnerState;
+    }
+
+    private static EndpointDetentState DoubleTapAtIdle(DetentRuntime runtime)
+    {
+        runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
+        runtime.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral));
+        return runtime.Update(new DetentRuntimeInput(0.15, 0, ThrottleCommand.Decrease)).IdleState;
+    }
+
+    private static void DoubleTapTogglesGateEachEndIndependently()
+    {
+        Equal(EndpointDetentState.Unlocked, DoubleTapAtFullDry(DoubleTapRuntime(afterburner: true, airbrake: false)));
+        Equal(EndpointDetentState.Holding, DoubleTapAtIdle(DoubleTapRuntime(afterburner: true, airbrake: false)));
+        Equal(EndpointDetentState.Holding, DoubleTapAtFullDry(DoubleTapRuntime(afterburner: false, airbrake: true)));
+        Equal(EndpointDetentState.Unlocked, DoubleTapAtIdle(DoubleTapRuntime(afterburner: false, airbrake: true)));
+    }
+
+    private static EndpointDetentState LongHold(DetentRuntime runtime, double throttle, ThrottleCommand command)
+    {
+        var state = EndpointDetentState.Locked;
+        for (var time = 0.0; time <= 5.0; time += 0.1)
+        {
+            var snapshot = runtime.Update(new DetentRuntimeInput(time, throttle, command));
+            state = throttle >= 0.5 ? snapshot.AfterburnerState : snapshot.IdleState;
+        }
+
+        return state;
+    }
+
+    private static void HoldToReleaseOffWaitsForDoubleTap()
+    {
+        var upper = DoubleTapRuntime(afterburner: true, airbrake: true, holdToRelease: false);
+        Equal(EndpointDetentState.Holding, LongHold(upper, 1, ThrottleCommand.Increase));
+        upper.Update(new DetentRuntimeInput(5.05, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, upper.Update(new DetentRuntimeInput(5.15, 1, ThrottleCommand.Increase)).AfterburnerState);
+        upper.Update(new DetentRuntimeInput(5.2, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Unlocked, upper.Update(new DetentRuntimeInput(5.3, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var lower = DoubleTapRuntime(afterburner: true, airbrake: true, holdToRelease: false);
+        Equal(EndpointDetentState.Holding, LongHold(lower, 0, ThrottleCommand.Decrease));
+        lower.Update(new DetentRuntimeInput(5.05, 0, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, lower.Update(new DetentRuntimeInput(5.15, 0, ThrottleCommand.Decrease)).IdleState);
+        lower.Update(new DetentRuntimeInput(5.2, 0, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Unlocked, lower.Update(new DetentRuntimeInput(5.3, 0, ThrottleCommand.Decrease)).IdleState);
+    }
+
+    private static void HoldToReleaseOffKeepsHoldWithoutDoubleTap()
+    {
+        Equal(EndpointDetentState.Unlocked, LongHold(DoubleTapRuntime(afterburner: true, airbrake: false, holdToRelease: false), 0, ThrottleCommand.Decrease));
+        Equal(EndpointDetentState.Unlocked, LongHold(DoubleTapRuntime(afterburner: false, airbrake: true, holdToRelease: false), 1, ThrottleCommand.Increase));
+        Equal(EndpointDetentState.Unlocked, LongHold(DoubleTapRuntime(afterburner: false, airbrake: false, holdToRelease: false), 1, ThrottleCommand.Increase));
+
+        var crossing = DoubleTapRuntime(afterburner: true, airbrake: false, holdToRelease: false);
+        crossing.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        crossing.Update(new DetentRuntimeInput(0.19, 1, ThrottleCommand.Increase));
+        crossing.Update(new DetentRuntimeInput(0.21, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, crossing.Update(new DetentRuntimeInput(0.26, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var oneFrame = new DetentRuntime(50, 50, 0.001, 0.02, 0, 1, 200, 200, idleHoldReleases: false, afterburnerHoldReleases: false);
+        oneFrame.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        oneFrame.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Unlocked, oneFrame.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var instant = new DetentRuntime(0, 0, 0.001, 0.02, 0, 1, 200, 200, idleHoldReleases: false, afterburnerHoldReleases: false);
+        Equal(EndpointDetentState.Unlocked, instant.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase)).AfterburnerState);
+    }
+
+    private static void IndicatorShowsLockWhenHoldDoesNotRelease()
+    {
+        var runtime = new DetentRuntimeSnapshot(
+            bypassed: false,
+            EndpointDetentState.Locked,
+            idleElapsedSeconds: 0,
+            airbrakeInhibited: false,
+            EndpointDetentState.Holding,
+            afterburnerElapsedSeconds: 0.1,
+            afterburnerUnlocked: false);
+        var indicator = DetentIndicatorPolicy.Evaluate(
+            runtime, 0.899999, 0, 0.9, 0.001, 200, 200,
+            enabled: true, boundaryHeld: true, idleApplies: false, afterburnerApplies: true,
+            afterburnerHoldReleases: false);
+
+        Equal("AB LOCK", DetentIndicatorText.Format(indicator));
+    }
+
+    private static void BothDoubleTapTogglesOffKeepHoldOnly()
+    {
+        Equal(EndpointDetentState.Holding, DoubleTapAtFullDry(DoubleTapRuntime(afterburner: false, airbrake: false)));
+        Equal(EndpointDetentState.Holding, DoubleTapAtIdle(DoubleTapRuntime(afterburner: false, airbrake: false)));
+
+        var hold = DoubleTapRuntime(afterburner: false, airbrake: false);
+        hold.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        Equal(EndpointDetentState.Unlocked, hold.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
+    }
+
+    private static void DoubleTapAtFullDryUnlocksAfterburner()
+    {
+        var runtime = DoubleTapRuntime();
+        False(runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase)).AfterburnerUnlocked);
+        runtime.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        True(runtime.AfterburnerDetent.IsLocked);
+
+        var snapshot = runtime.Update(new DetentRuntimeInput(0.20, 1, ThrottleCommand.Increase));
+
+        Equal(EndpointDetentState.Unlocked, snapshot.AfterburnerState);
+        True(snapshot.AfterburnerUnlocked);
+    }
+
+    private static void DoubleTapAtIdleUnlocksAirbrake()
+    {
+        var runtime = DoubleTapRuntime();
+        True(runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease)).AirbrakeInhibited);
+        runtime.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral));
+
+        var snapshot = runtime.Update(new DetentRuntimeInput(0.20, 0, ThrottleCommand.Decrease));
+
+        Equal(EndpointDetentState.Unlocked, snapshot.IdleState);
+        False(snapshot.AirbrakeInhibited);
+    }
+
+    private static void SlowSecondTapStillHolds()
+    {
+        var upper = DoubleTapRuntime();
+        upper.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        upper.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        var slowUp = upper.Update(new DetentRuntimeInput(0.26, 1, ThrottleCommand.Increase));
+        Equal(EndpointDetentState.Holding, slowUp.AfterburnerState);
+        False(slowUp.AfterburnerUnlocked);
+
+        var lower = DoubleTapRuntime();
+        lower.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
+        lower.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral));
+        var slowDown = lower.Update(new DetentRuntimeInput(0.26, 0, ThrottleCommand.Decrease));
+        Equal(EndpointDetentState.Holding, slowDown.IdleState);
+        True(slowDown.AirbrakeInhibited);
+    }
+
+    private static void DoubleTapLeavesHoldReleaseUnchanged()
+    {
+        var runtime = DoubleTapRuntime();
+        var first = runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        Equal(EndpointDetentState.Holding, first.AfterburnerState);
+        Equal(EndpointDetentState.Holding, runtime.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase)).AfterburnerState);
+        Equal(EndpointDetentState.Unlocked, runtime.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var unarmed = DoubleTapRuntime();
+        unarmed.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Neutral));
+        var press = unarmed.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Decrease));
+        Equal(EndpointDetentState.Holding, press.IdleState);
+        True(press.AirbrakeInhibited);
+    }
+
+    private static void DoubleTapWindowFollowsLowFrameRateTime()
+    {
+        var tenFps = DoubleTapRuntime();
+        tenFps.Update(new DetentRuntimeInput(1000.0f, 1, ThrottleCommand.Increase));
+        tenFps.Update(new DetentRuntimeInput(1000.1f, 1, ThrottleCommand.Neutral));
+        True(tenFps.Update(new DetentRuntimeInput(1000.2f, 1, ThrottleCommand.Increase)).AfterburnerUnlocked);
+
+        var fourFps = DoubleTapRuntime();
+        fourFps.Update(new DetentRuntimeInput(1000.0f, 0, ThrottleCommand.Decrease));
+        fourFps.Update(new DetentRuntimeInput(1000.25f, 0, ThrottleCommand.Neutral));
+        var late = fourFps.Update(new DetentRuntimeInput(1000.5f, 0, ThrottleCommand.Decrease));
+        Equal(EndpointDetentState.Holding, late.IdleState);
+        True(late.AirbrakeInhibited);
+    }
+
+    private static void InterruptionDisarmsDoubleTap()
+    {
+        var reversed = DoubleTapRuntime();
+        reversed.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        reversed.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        reversed.Update(new DetentRuntimeInput(0.08, 1, ThrottleCommand.Decrease));
+        Equal(EndpointDetentState.Holding, reversed.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var paused = DoubleTapRuntime();
+        paused.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
+        paused.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral));
+        paused.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Neutral, paused: true));
+        Equal(EndpointDetentState.Holding, paused.Update(new DetentRuntimeInput(0.1, 0, ThrottleCommand.Decrease)).IdleState);
+
+        var used = DoubleTapRuntime();
+        used.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        used.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        True(used.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase)).AfterburnerUnlocked);
+        used.Update(new DetentRuntimeInput(0.2, 0.9, ThrottleCommand.Decrease));
+        used.Update(new DetentRuntimeInput(0.25, 0.9, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, used.Update(new DetentRuntimeInput(0.3, 1, ThrottleCommand.Increase)).AfterburnerState);
+    }
+
+    private static void RuntimeReconfigureUpdatesDoubleTapWindow()
+    {
+        var runtime = DoubleTapRuntime();
+        runtime.Reconfigure(200, 200, 0.001, 0.02, 0, 0);
+        runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        runtime.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, runtime.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        runtime.Update(new DetentRuntimeInput(0.15, 1, ThrottleCommand.Neutral));
+        runtime.Reconfigure(200, 200, 0.001, 0.02, 400, 400);
+        True(runtime.Update(new DetentRuntimeInput(0.5, 1, ThrottleCommand.Increase)).AfterburnerUnlocked);
     }
 
     private static void UnlockRuntimeUpper(DetentRuntime runtime)

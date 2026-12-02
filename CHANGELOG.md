@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Adds an optional double tap at each end. With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a second tap within `DoubleTapMilliseconds` of letting go of the first goes straight into afterburner or the airbrake. Both are off by default. The window defaults to 200 ms, with a range of 50 to 500 ms.
+- Adds `HoldToRelease`, on by default. With it off, a detent with double tap on passes only on a double tap, whose first tap must be shorter than that detent's hold time, and the HUD shows it as locked. A detent without double tap keeps its hold, a hold time of 0 still passes on the first push, and custom detents are unchanged.
+- The F1 menu lists `HoldToRelease` and `DoubleTapMilliseconds` only while a double tap setting is on, from the next time the window opens.
+- An automated in-game check on Nuclear Option 0.34.6, Steam build 26327221, flew the KR-67 Ifrit with 2,000 ms holds, on a build before the first-tap length rule and the HUD lock label. At full dry, a quick double tap entered afterburner, and a slow second tap stopped. With `HoldToRelease` off, a 4 s hold stayed at the stop while a double tap still passed. With `DoubleTapAfterburner` off, the same hold released. The same four checks passed at idle against the airbrake's open state, with a 400 ms window, because the scripted taps landed up to 0.25 s apart. No manual flight check covers double tap yet.
+
 ## 0.5.2
 
 - Adds presets for the F-204 Icarus II 0.4.2 (component airbrake, one afterburner nozzle at `0.9..1.0`), the PB-22 Trident 1.2.2 (split airbrake, two afterburner nozzles at `0.9..1.0`), and the MRB-100 Centurion 0.2.0 (split airbrake, no afterburner).

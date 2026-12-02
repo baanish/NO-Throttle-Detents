@@ -64,7 +64,9 @@ public static class DetentIndicatorPolicy
         bool enabled,
         bool boundaryHeld,
         bool idleApplies,
-        bool afterburnerApplies)
+        bool afterburnerApplies,
+        bool idleHoldReleases = true,
+        bool afterburnerHoldReleases = true)
     {
         if (!enabled || !boundaryHeld || runtime.IsBypassed)
         {
@@ -81,11 +83,11 @@ public static class DetentIndicatorPolicy
         return new DetentIndicatorSnapshot(
             new DetentIndicatorLine(
                 idleVisible,
-                runtime.IdleState,
+                idleHoldReleases ? runtime.IdleState : EndpointDetentState.Locked,
                 Progress(runtime.IdleElapsedSeconds, idleHoldMilliseconds)),
             new DetentIndicatorLine(
                 afterburnerVisible,
-                runtime.AfterburnerState,
+                afterburnerHoldReleases ? runtime.AfterburnerState : EndpointDetentState.Locked,
                 Progress(runtime.AfterburnerElapsedSeconds, afterburnerHoldMilliseconds)));
     }
 

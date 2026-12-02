@@ -48,6 +48,17 @@ elapsed simulation time, not frames. Release, an opposite command, Axis
 Modifier, disabled flight controls, pause, pilot strength below `0.2`, or a
 lost input reference cancels an unfinished hold.
 
+With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a double tap skips
+that end's dwell. Releasing a press shorter than the hold time at the
+boundary arms the detent, and a new command toward the same boundary within
+`DoubleTapMilliseconds` of that release unlocks it on that frame, the same
+path as a zero dwell. Any other cancellation disarms it. Both toggles are off
+by default, and custom detents still need the full hold. With `HoldToRelease`
+off, an end with double tap on never releases on a hold, so only a double tap
+passes it, and the HUD shows it as `LOCK` rather than hold progress. An end
+without double tap always keeps its hold, and a zero hold time still lets the
+throttle through on the first push.
+
 Once unlocked, the detent lets the throttle pass until it moves
 `ResetHysteresis` back from the boundary, which locks it again. Scene,
 aircraft, and mode changes reset both detents. The state machine holds no
