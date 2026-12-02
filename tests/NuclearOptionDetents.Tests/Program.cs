@@ -2055,9 +2055,13 @@ internal static class Program
         var oneFrame = new DetentRuntime(50, 50, 0.001, 0.02, 0, 1, 200, 200, idleHoldReleases: false, afterburnerHoldReleases: false);
         oneFrame.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
         oneFrame.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Neutral));
-        Equal(EndpointDetentState.Holding, oneFrame.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
-        oneFrame.Update(new DetentRuntimeInput(0.21, 1, ThrottleCommand.Neutral));
-        Equal(EndpointDetentState.Unlocked, oneFrame.Update(new DetentRuntimeInput(0.3, 1, ThrottleCommand.Increase)).AfterburnerState);
+        Equal(EndpointDetentState.Unlocked, oneFrame.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
+
+        var twoFrames = new DetentRuntime(50, 50, 0.001, 0.02, 0, 1, 200, 200, idleHoldReleases: false, afterburnerHoldReleases: false);
+        twoFrames.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+        twoFrames.Update(new DetentRuntimeInput(0.04, 1, ThrottleCommand.Increase));
+        twoFrames.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Neutral));
+        Equal(EndpointDetentState.Holding, twoFrames.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
 
         var interrupted = DoubleTapRuntime(afterburner: true, airbrake: false, holdToRelease: false);
         interrupted.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));

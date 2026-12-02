@@ -184,10 +184,12 @@ public sealed class EndpointDetent
         if (!ThrottleCommands.IsDirection(input.Command, _direction))
         {
             // Releasing a press shorter than the hold time at the stop is the first tap of a double tap. The press
-            // lasts until this release sample.
+            // lasts until this release sample. A press seen on one frame only is always a tap: frame sampling cannot
+            // tell it from a longer press on a slow frame, and rejecting it would leave a hold time shorter than one
+            // frame with no way through when holds do not release.
             var pressSeconds = _elapsedSeconds + Math.Max(0, input.SimulationTime - _lastSimulationTime);
             var tapReleaseTime = _state != EndpointDetentState.Holding ? _tapReleaseTime
-                : pressSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
+                : _elapsedSeconds <= 0 || pressSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
                 : double.NaN;
             Reset();
             _tapReleaseTime = tapReleaseTime;
