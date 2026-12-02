@@ -430,7 +430,9 @@ internal static class RuntimeController
                 settings.IndicatorEnabled,
                 boundaryHold.IsHeld,
                 idleApplies,
-                afterburnerApplies);
+                afterburnerApplies,
+                settings.IdleHoldReleases,
+                settings.AfterburnerHoldReleases);
             if (interiorHold.IsHeld)
             {
                 _indicator = DetentIndicatorPolicy.EvaluateInterior(
@@ -544,6 +546,10 @@ internal static class RuntimeController
         var timingChanged = !_hasSettings ||
                             _settings.IdleHoldMilliseconds != settings.IdleHoldMilliseconds ||
                             _settings.AfterburnerHoldMilliseconds != settings.AfterburnerHoldMilliseconds ||
+                            _settings.IdleHoldReleases != settings.IdleHoldReleases ||
+                            _settings.AfterburnerHoldReleases != settings.AfterburnerHoldReleases ||
+                            _settings.IdleDoubleTapMilliseconds != settings.IdleDoubleTapMilliseconds ||
+                            _settings.AfterburnerDoubleTapMilliseconds != settings.AfterburnerDoubleTapMilliseconds ||
                             !_settings.EndpointEpsilon.Equals(settings.EndpointEpsilon) ||
                             !_settings.ResetHysteresis.Equals(settings.ResetHysteresis);
         var interiorTimingChanged = !_hasSettings ||
@@ -567,7 +573,11 @@ internal static class RuntimeController
                 settings.IdleHoldMilliseconds,
                 settings.AfterburnerHoldMilliseconds,
                 settings.EndpointEpsilon,
-                settings.ResetHysteresis);
+                settings.ResetHysteresis,
+                settings.IdleDoubleTapMilliseconds,
+                settings.AfterburnerDoubleTapMilliseconds,
+                settings.IdleHoldReleases,
+                settings.AfterburnerHoldReleases);
         }
 
         if (interiorTimingChanged)
@@ -591,7 +601,11 @@ internal static class RuntimeController
             settings.EndpointEpsilon,
             settings.ResetHysteresis,
             idleBoundary,
-            afterburnerBoundary);
+            afterburnerBoundary,
+            settings.IdleDoubleTapMilliseconds,
+            settings.AfterburnerDoubleTapMilliseconds,
+            settings.IdleHoldReleases,
+            settings.AfterburnerHoldReleases);
         _interiorDetents = new InteriorDetentRuntime(
             _customDisplayRangeKnown ? _customDryDetentFractions : Array.Empty<double>(),
             _customDisplayStart,

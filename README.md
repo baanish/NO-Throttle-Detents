@@ -84,6 +84,27 @@ mod always uses the profile of the aircraft you are sitting in. Each profile
 is also a `[Custom Aircraft Profile ...]` section in the config file. Edits to
 the file apply on the next launch.
 
+## Double tap
+
+Double tap is off by default. Turn it on for each end in the F1 menu under
+General:
+
+- `DoubleTapAfterburner`: at full dry thrust, tap increase, let go, and tap
+  again within 200 ms to go straight into afterburner.
+- `DoubleTapAirbrake`: just above 0%, tap decrease twice the same way to
+  reach idle and open the airbrake.
+
+The window runs from letting go of the first tap to pressing the second. A
+slower second tap still stops at the detent. Holding the key still passes the
+detent after its hold time. Turn `HoldToRelease` off and a detent with double
+tap on opens only on a double tap, and the HUD shows it as locked. A first
+tap counts only when it is shorter than that detent's hold time. A detent
+without double tap always keeps its hold, a hold time of 0 still lets the
+throttle through on the first push, and custom detents always need the hold.
+
+F1 lists `HoldToRelease` and `DoubleTapMilliseconds` only while a double tap
+setting is on. A change shows the next time the F1 window opens.
+
 ## Settings
 
 Settings live in `BepInEx\config\com.baanish.nuclearoption.detents.cfg`.
@@ -94,6 +115,9 @@ BepInEx creates the file on first launch if the package did not include it.
 | General | `Enabled` | `true` | | Off makes the whole mod vanilla. |
 | General | `DebugLogging` | `false` | | Logs aircraft attach and reset events to `BepInEx\LogOutput.log`. |
 | General | `NetworkValidation`, `NetworkValidationOwner` | `false`, `-1` | owner -1 to 255 | Multiplayer diagnostic, off for normal play. See [docs/NETWORK-VALIDATION.md](docs/NETWORK-VALIDATION.md). |
+| General | `DoubleTapAfterburner`, `DoubleTapAirbrake` | `false`, `false` | | A quick double tap passes the full dry or the idle detent. See [Double tap](#double-tap). |
+| General | `HoldToRelease` | `true` | | Off: a detent with double tap on passes only on a double tap, unless its hold time is 0. |
+| General | `DoubleTapMilliseconds` | `200` | 50 to 500 ms | Time from letting go of the first tap to pressing the second. |
 | Indicator | `Enabled` | `true` | | Shows the hold below the HUD throttle gauge while a detent stops the throttle. |
 | Throttle Sensitivity | `Multiplier` | `1` | 0.25 to 4 | Scales keyboard throttle speed on aircraft with a detent. Other aircraft keep the game's rate. |
 | Idle / Airbrake Detent | `Enabled`, `HoldMilliseconds` | `true`, `200` | 0 to 2000 ms | The idle detent and its hold time. 0 lets the throttle through on the first push. |

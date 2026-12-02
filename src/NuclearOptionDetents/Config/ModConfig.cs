@@ -63,6 +63,46 @@ internal sealed class ModConfig
                 "Network Validation Owner",
                 70,
                 new AcceptableValueRange<int>(-1, 255)));
+        DoubleTapAfterburner = config.Bind(
+            GeneralSection,
+            "DoubleTapAfterburner",
+            false,
+            Describe(
+                "A quick second tap of Increase Throttle at full dry goes straight into afterburner.",
+                "Double Tap to Afterburner",
+                96));
+        DoubleTapAirbrake = config.Bind(
+            GeneralSection,
+            "DoubleTapAirbrake",
+            false,
+            Describe(
+                "A quick second tap of Decrease Throttle at idle goes straight into the airbrake.",
+                "Double Tap to Airbrake",
+                95));
+        var holdToReleaseDescription = Describe(
+            "Holding the key at a stop passes it after the hold time. Off: only a double tap passes a stop that has double tap on, unless its hold time is 0.",
+            "Hold to Release",
+            94);
+        HoldToRelease = config.Bind(GeneralSection, "HoldToRelease", true, holdToReleaseDescription);
+        var doubleTapWindowDescription = Describe(
+            "Time from releasing the first tap to pressing the second.",
+            "Double Tap Window (ms)",
+            93,
+            new AcceptableValueRange<int>(50, 500));
+        DoubleTapMilliseconds = config.Bind(GeneralSection, "DoubleTapMilliseconds", 200, doubleTapWindowDescription);
+        // Configuration Manager copies Browsable when the F1 window opens, so these settings
+        // appear or hide the next time the menu opens, not while it stays open.
+        var holdToReleaseAttributes = (ConfigurationManagerAttributes)holdToReleaseDescription.Tags[0];
+        var doubleTapWindowAttributes = (ConfigurationManagerAttributes)doubleTapWindowDescription.Tags[0];
+        void ShowDoubleTapSettings()
+        {
+            var doubleTapOn = DoubleTapAfterburner.Value || DoubleTapAirbrake.Value;
+            holdToReleaseAttributes.Browsable = doubleTapOn;
+            doubleTapWindowAttributes.Browsable = doubleTapOn;
+        }
+        DoubleTapAfterburner.SettingChanged += (_, _) => ShowDoubleTapSettings();
+        DoubleTapAirbrake.SettingChanged += (_, _) => ShowDoubleTapSettings();
+        ShowDoubleTapSettings();
         IndicatorEnabled = config.Bind(
             IndicatorSection,
             "Enabled",
@@ -147,6 +187,10 @@ internal sealed class ModConfig
     public ConfigEntry<int> IdleHoldMilliseconds { get; }
     public ConfigEntry<bool> AfterburnerEnabled { get; }
     public ConfigEntry<int> AfterburnerHoldMilliseconds { get; }
+    public ConfigEntry<bool> DoubleTapAfterburner { get; }
+    public ConfigEntry<bool> DoubleTapAirbrake { get; }
+    public ConfigEntry<bool> HoldToRelease { get; }
+    public ConfigEntry<int> DoubleTapMilliseconds { get; }
     public ConfigEntry<float> EndpointEpsilon { get; }
     public ConfigEntry<float> ResetHysteresis { get; }
 
@@ -201,6 +245,10 @@ internal sealed class ModConfig
             Clamp(IdleHoldMilliseconds.Value, 0, 2000),
             AfterburnerEnabled.Value,
             Clamp(AfterburnerHoldMilliseconds.Value, 0, 2000),
+            DoubleTapAfterburner.Value,
+            DoubleTapAirbrake.Value,
+            HoldToRelease.Value,
+            Clamp(DoubleTapMilliseconds.Value, 50, 500),
             epsilon,
             hysteresis,
             _customAircraftProfiles.Read(aircraftId));
