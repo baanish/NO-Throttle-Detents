@@ -81,7 +81,10 @@ function Get-VerifiedDownload([string]$Uri, [string]$Destination, [string]$Sha25
     if (Test-Path $Destination -PathType Leaf) {
         if ((Get-FileHash $Destination -Algorithm SHA256).Hash -ne $Sha256) { Remove-Item $Destination -Force }
     }
-    if (-not (Test-Path $Destination -PathType Leaf)) { Invoke-WebRequest $Uri -OutFile $Destination }
+    if (-not (Test-Path $Destination -PathType Leaf)) {
+        try { Invoke-WebRequest $Uri -OutFile $Destination }
+        catch { Invoke-WebRequest $Uri -OutFile $Destination }
+    }
     $actual = (Get-FileHash $Destination -Algorithm SHA256).Hash
     if ($actual -ne $Sha256) { throw "SHA-256 mismatch for $Destination (expected $Sha256, got $actual)." }
     return $Destination
