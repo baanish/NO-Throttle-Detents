@@ -54,7 +54,7 @@ function New-Zip([string]$Source, [string]$Destination) {
     try {
         $base = [IO.Path]::GetFullPath($Source).TrimEnd('\','/') + '\'
         $stableTimestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
-        foreach ($file in Get-ChildItem -LiteralPath $Source -Recurse -File | Sort-Object FullName) {
+        foreach ($file in Get-ChildItem -LiteralPath $Source -Recurse -File -Force | Sort-Object FullName) {
             $entryName = $file.FullName.Substring($base.Length).Replace('\','/')
             $entry = $archive.CreateEntry($entryName, [IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = $stableTimestamp
