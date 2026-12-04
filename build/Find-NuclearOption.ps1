@@ -12,10 +12,8 @@ function Add-Candidate([System.Collections.Generic.List[string]]$List, [string]$
 
 function Test-Game([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return $null }
-    $exe = Join-Path $Path 'NuclearOption.exe'
     $assembly = Join-Path $Path 'NuclearOption_Data\Managed\Assembly-CSharp.dll'
-    if ((Test-Path -LiteralPath $exe -PathType Leaf) -and
-        (Test-Path -LiteralPath $assembly -PathType Leaf)) {
+    if (Test-Path -LiteralPath $assembly -PathType Leaf) {
         return [IO.Path]::GetFullPath($Path)
     }
     return $null
