@@ -52,14 +52,15 @@ public readonly record struct DetentIndicator(
         double elapsedSeconds,
         double holdMilliseconds)
     {
-        int? holdPercent = null;
-        if (state == EndpointDetentState.Holding)
+        if (state != EndpointDetentState.Holding)
         {
-            var durationSeconds = Math.Max(0, holdMilliseconds) / 1000.0;
-            var progress = durationSeconds <= 0 ? 0 : Math.Clamp(elapsedSeconds / durationSeconds, 0, 1);
-            holdPercent = (int)Math.Round(progress * 100, MidpointRounding.AwayFromZero);
+            return new(endpoint, dryPercent);
         }
 
+        var durationSeconds = holdMilliseconds / 1000.0;
+        var holdPercent = durationSeconds <= 0
+            ? 0
+            : (int)Math.Round(Math.Clamp(elapsedSeconds / durationSeconds, 0, 1) * 100, MidpointRounding.AwayFromZero);
         return new(endpoint, dryPercent, holdPercent);
     }
 }

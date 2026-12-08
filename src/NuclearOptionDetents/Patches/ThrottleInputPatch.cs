@@ -23,10 +23,7 @@ internal readonly record struct ThrottlePatchObservation(
 /// </summary>
 internal static class ThrottleInputPatch
 {
-    private static PatchArrays _patches;
-    private static bool _foreignPatches;
-    private static bool _legacyPrf;
-    private static PrfThrottleInput? _prf;
+    private static (PatchArrays Patches, ThrottleInputSource Replacement, PrfThrottleInput? Prf, bool Foreign) _ownership;
 
     [HarmonyPriority(Priority.Last)]
     public static void Postfix(
@@ -36,13 +33,10 @@ internal static class ThrottleInputPatch
     {
         try
         {
-            ReadPatchOwnership(__originalMethod);
-            var source = __runOriginal ? ThrottleInputSource.Original
-                : _legacyPrf ? ThrottleInputSource.LegacyPrf
-                : _prf is not null ? ThrottleInputSource.Prf
-                : ThrottleInputSource.UnknownReplacement;
+            var (_, replacement, prf, foreign) = ReadOwnership(__originalMethod);
             RuntimeController.Current?.ObserveThrottle(__instance,
-                new ThrottlePatchObservation(source, HasForeignPatches: _foreignPatches, Prf: __runOriginal ? null : _prf));
+                new ThrottlePatchObservation(__runOriginal ? ThrottleInputSource.Original : replacement,
+                    HasForeignPatches: foreign, Prf: __runOriginal ? null : prf));
         }
         catch (Exception exception)
         {
@@ -51,48 +45,49 @@ internal static class ThrottleInputPatch
         }
     }
 
-    private static void ReadPatchOwnership(MethodBase method)
+    /// <summary>
+    /// Re-reads the patch set only when it changes: Harmony rebuilds these collections on every patch
+    /// operation, so a mod that patches or unpatches mid-flight is picked up on its next frame.
+    /// </summary>
+    private static (PatchArrays Patches, ThrottleInputSource Replacement, PrfThrottleInput? Prf, bool Foreign) ReadOwnership(
+        MethodBase method)
     {
         var info = method.GetPatchInfo();
         if (info is null)
         {
-            _patches = default;
-            _legacyPrf = _foreignPatches = false;
-            _prf = null;
-            return;
+            return _ownership = (default, ThrottleInputSource.UnknownReplacement, null, false);
         }
 
         var patches = new PatchArrays(info.prefixes, info.postfixes, info.transpilers, info.finalizers, info.ilmanipulators);
-        if (_patches == patches)
+        if (patches == _ownership.Patches)
         {
-            return;
+            return _ownership;
         }
 
-        _legacyPrf = false;
-        _prf = null;
         var skippers = info.prefixes.Where(patch => patch.PatchMethod.ReturnType == typeof(bool)).ToArray();
         var replacement = skippers.Length == 1 ? skippers[0] : null;
-        if (replacement?.PatchMethod is { } prefix &&
-            prefix.DeclaringType is { } type &&
-            type.Assembly.GetName().Name == "Pauel3312.PauelsRandomFixes")
+        var (source, prf) = replacement?.PatchMethod is { DeclaringType: { } type, Name: var name } &&
+                            type.Assembly.GetName().Name == "Pauel3312.PauelsRandomFixes"
+            ? (type.FullName, name) switch
+            {
+                ("PRF.Fixes.ThrottleRelativeVelocity", "ThrottleAxis1ControlsReplacer") =>
+                    (ThrottleInputSource.LegacyPrf, null),
+                ("PRF.Fixes.ThrottleInputFix", "PlayerThrottleAxis1ControlsPrefix") =>
+                    (ThrottleInputSource.Prf, PrfThrottleInput.TryBind(type)),
+                _ => (ThrottleInputSource.UnknownReplacement, null),
+            }
+            : (ThrottleInputSource.UnknownReplacement, null);
+        if (source == ThrottleInputSource.Prf && prf is null)
         {
-            if (type.FullName == "PRF.Fixes.ThrottleRelativeVelocity" &&
-                prefix.Name == "ThrottleAxis1ControlsReplacer")
-            {
-                _legacyPrf = true;
-            }
-            else if (type.FullName == "PRF.Fixes.ThrottleInputFix" &&
-                     prefix.Name == "PlayerThrottleAxis1ControlsPrefix")
-            {
-                _prf = PrfThrottleInput.TryBind(type);
-            }
+            // A PRF build whose throttle layout no longer matches stays an unknown replacement, so the detents stay vanilla.
+            source = ThrottleInputSource.UnknownReplacement;
         }
 
-        _foreignPatches = info.prefixes.Concat(info.postfixes).Concat(info.transpilers)
+        var recognized = source != ThrottleInputSource.UnknownReplacement;
+        var foreign = info.prefixes.Concat(info.postfixes).Concat(info.transpilers)
             .Concat(info.finalizers).Concat(info.ilmanipulators)
-            .Any(patch => patch.owner != PatchInstaller.HarmonyId &&
-                          (patch != replacement || (!_legacyPrf && _prf is null)));
-        _patches = patches;
+            .Any(patch => patch.owner != PatchInstaller.HarmonyId && (patch != replacement || !recognized));
+        return _ownership = (patches, source, prf, foreign);
     }
 
     private readonly record struct PatchArrays(

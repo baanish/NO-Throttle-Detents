@@ -20,23 +20,15 @@ internal static class RuntimeCompatibility
         Func<Aircraft, bool> IsLocalAircraft);
 
     public static ThrottleFields? Throttle { get; private set; }
-    public static FieldInfo? JetNozzleAfterburners => _afterburnerFields?.Array;
+    public static FieldInfo? JetNozzleAfterburners => _afterburners?.Array;
     public static bool PartFieldsResolved =>
-        _airbrakeSerializedAircraft is not null &&
-        _airbrakeAttachedAircraft is not null &&
-        _controlSurfaceAircraft is not null &&
-        _controlSurfaceMaxSplit is not null &&
-        _jetNozzleAircraft is not null &&
-        _afterburnerFields is not null;
+        _airbrake is not null && _split is not null && _nozzleAircraft is not null && _afterburners is not null;
 
-    private static AccessTools.FieldRef<Airbrake, Aircraft>? _airbrakeSerializedAircraft;
-    private static AccessTools.FieldRef<Airbrake, Aircraft>? _airbrakeAttachedAircraft;
-    private static AccessTools.FieldRef<ControlSurface, Aircraft>? _controlSurfaceAircraft;
-    private static AccessTools.FieldRef<ControlSurface, float>? _controlSurfaceMaxSplit;
-    private static AccessTools.FieldRef<JetNozzle, Aircraft>? _jetNozzleAircraft;
-    private static (FieldInfo Array, FieldInfo Start, FieldInfo End)? _afterburnerFields;
-    private static FieldInfo? _aircraftDefinition;
-    private static (FieldInfo Id, FieldInfo Name)? _definitionIdentity;
+    private static (AccessTools.FieldRef<Airbrake, Aircraft> Serialized, AccessTools.FieldRef<Airbrake, Aircraft> Attached)? _airbrake;
+    private static (AccessTools.FieldRef<ControlSurface, Aircraft> Aircraft, AccessTools.FieldRef<ControlSurface, float> MaxSplit)? _split;
+    private static AccessTools.FieldRef<JetNozzle, Aircraft>? _nozzleAircraft;
+    private static (FieldInfo Array, FieldInfo Start, FieldInfo End)? _afterburners;
+    private static (FieldInfo Definition, FieldInfo Id, FieldInfo Name)? _identity;
 
     // Aircraft inherits UnityEngine.Object via Mirage.NetworkBehaviour, which is not a compile reference.
     public static bool IsAlive(object? value) =>
@@ -49,8 +41,6 @@ internal static class RuntimeCompatibility
         RequireDirectField(typeof(GameManager), "flightControlsEnabled", typeof(bool), isStatic: true);
         RequireDirectField(typeof(PlayerSettings), "throttleUseNegative", typeof(bool), isStatic: true);
         RequireDirectField(typeof(PlayerSettings), "throttleUseRelative", typeof(bool), isStatic: true);
-        var pilotField = RequireField(typeof(PilotBaseState), "pilot", typeof(Pilot));
-        var inputsField = RequireField(typeof(PilotBaseState), "controlInputs", typeof(ControlInputs));
         var autoHoverMethod = AccessTools.DeclaredMethod(typeof(Aircraft), "IsAutoHoverEnabled", Type.EmptyTypes) ??
                               throw new MissingMethodException(typeof(Aircraft).FullName, "IsAutoHoverEnabled");
         if (autoHoverMethod.ReturnType != typeof(bool))
@@ -66,35 +56,29 @@ internal static class RuntimeCompatibility
         {
             throw new InvalidOperationException("GameManager.IsLocalAircraft(Aircraft) has an unexpected shape.");
         }
-        _aircraftDefinition = RequireField(typeof(Aircraft), "definition", typeof(UnitDefinition));
-        _definitionIdentity = (
+        _identity = (
+            RequireField(typeof(Aircraft), "definition", typeof(UnitDefinition)),
             RequireField(typeof(UnitDefinition), "jsonKey", typeof(string), declared: true),
             RequireField(typeof(UnitDefinition), "unitName", typeof(string), declared: true));
         Throttle = new(
             DeclaredRef<PilotPlayerState, Player>("player"),
             DeclaredRef<PilotPlayerState, bool>("collective"),
             DeclaredRef<PilotPlayerState, float>("pilotStrength"),
-            AccessTools.FieldRefAccess<PilotPlayerState, Pilot>(pilotField),
+            AccessTools.FieldRefAccess<PilotPlayerState, Pilot>(RequireField(typeof(PilotBaseState), "pilot", typeof(Pilot))),
             DeclaredRef<Pilot, Aircraft>("aircraft"),
-            AccessTools.FieldRefAccess<PilotPlayerState, ControlInputs>(inputsField),
+            AccessTools.FieldRefAccess<PilotPlayerState, ControlInputs>(RequireField(typeof(PilotBaseState), "controlInputs", typeof(ControlInputs))),
             DeclaredRef<PilotPlayerState, float>("simulatedThrottle"),
             AccessTools.MethodDelegate<Func<Aircraft, bool>>(autoHoverMethod),
             AccessTools.MethodDelegate<Func<Aircraft, bool>>(localAircraftMethod));
     }
 
-    public static bool TryGetAirframeIdentity(Aircraft aircraft, out string id, out string displayName)
-    {
-        id = string.Empty;
-        displayName = string.Empty;
-        return _aircraftDefinition?.GetValue(aircraft) is UnitDefinition definition &&
-               TryGetDefinitionIdentity(definition, out id, out displayName);
-    }
+    public static bool TryGetAirframeIdentity(Aircraft aircraft, out string id, out string displayName) =>
+        TryGetDefinitionIdentity(_identity?.Definition.GetValue(aircraft) as UnitDefinition, out id, out displayName);
 
-    public static bool TryGetDefinitionIdentity(UnitDefinition definition, out string id, out string displayName)
+    public static bool TryGetDefinitionIdentity(UnitDefinition? definition, out string id, out string displayName)
     {
-        id = string.Empty;
-        displayName = string.Empty;
-        if (_definitionIdentity is not { } identity)
+        id = displayName = string.Empty;
+        if (_identity is not { } identity || definition is null)
         {
             return false;
         }
@@ -105,50 +89,46 @@ internal static class RuntimeCompatibility
     }
 
     public static void ResolveAirbrakeFields() =>
-        (_airbrakeSerializedAircraft, _airbrakeAttachedAircraft) =
-            (DeclaredRef<Airbrake, Aircraft>("aircraft"), DeclaredRef<Airbrake, Aircraft>("attachedAircraft"));
+        _airbrake = (DeclaredRef<Airbrake, Aircraft>("aircraft"), DeclaredRef<Airbrake, Aircraft>("attachedAircraft"));
 
     public static void ResolveSplitAirbrakeFields() =>
-        (_controlSurfaceAircraft, _controlSurfaceMaxSplit) =
-            (DeclaredRef<ControlSurface, Aircraft>("aircraft"), DeclaredRef<ControlSurface, float>("maxSplit"));
+        _split = (DeclaredRef<ControlSurface, Aircraft>("aircraft"), DeclaredRef<ControlSurface, float>("maxSplit"));
 
     public static void ResolveJetNozzleFields()
     {
-        _jetNozzleAircraft = DeclaredRef<JetNozzle, Aircraft>("aircraft");
-        var array = AccessTools.DeclaredField(typeof(JetNozzle), "afterburners") ??
-                    throw new MissingFieldException(typeof(JetNozzle).FullName, "afterburners");
-        var afterburnerType = array.FieldType.GetElementType() ??
+        _nozzleAircraft = DeclaredRef<JetNozzle, Aircraft>("aircraft");
+        var afterburners = AccessTools.DeclaredField(typeof(JetNozzle), "afterburners") ??
+                           throw new MissingFieldException(typeof(JetNozzle).FullName, "afterburners");
+        var afterburnerType = afterburners.FieldType.GetElementType() ??
                               throw new InvalidOperationException("JetNozzle.afterburners is not an array.");
-        _afterburnerFields = (array,
+        _afterburners = (afterburners,
             RequireField(afterburnerType, "throttleStart", typeof(float), declared: true),
             RequireField(afterburnerType, "throttleEnd", typeof(float), declared: true));
     }
 
     public static Airbrake[]? FindOwnedAirbrakes(Aircraft aircraft) =>
-        _airbrakeSerializedAircraft is { } serialized && _airbrakeAttachedAircraft is { } attached
-            ? Resources.FindObjectsOfTypeAll<Airbrake>()
-                .Where(brake => brake != null &&
-                                (ReferenceEquals(serialized(brake), aircraft) || ReferenceEquals(attached(brake), aircraft)))
-                .ToArray()
+        _airbrake is { } brakes
+            ? Find<Airbrake>(brake => ReferenceEquals(brakes.Serialized(brake), aircraft) ||
+                                      ReferenceEquals(brakes.Attached(brake), aircraft))
             : null;
 
     public static ControlSurface[]? FindOwnedSplitSurfaces(Aircraft aircraft) =>
-        _controlSurfaceAircraft is { } owner && _controlSurfaceMaxSplit is { } maxSplit
-            ? Resources.FindObjectsOfTypeAll<ControlSurface>()
-                .Where(surface => surface != null && ReferenceEquals(owner(surface), aircraft) && maxSplit(surface) > 0f)
-                .ToArray()
+        _split is { } split
+            ? Find<ControlSurface>(surface => ReferenceEquals(split.Aircraft(surface), aircraft) && split.MaxSplit(surface) > 0f)
             : null;
 
     public static JetNozzle[]? FindOwnedNozzles(Aircraft aircraft) =>
-        _jetNozzleAircraft is { } owner
-            ? Resources.FindObjectsOfTypeAll<JetNozzle>()
-                .Where(nozzle => nozzle != null && ReferenceEquals(owner(nozzle), aircraft))
-                .ToArray()
+        _nozzleAircraft is { } owner
+            ? Find<JetNozzle>(nozzle => ReferenceEquals(owner(nozzle), aircraft))
             : null;
+
+    // Aircraft parts can be unparented by the game, so ownership is read from the component instead of the hierarchy.
+    private static T[] Find<T>(Func<T, bool> ownedByAircraft) where T : UnityEngine.Object =>
+        Resources.FindObjectsOfTypeAll<T>().Where(component => component != null && ownedByAircraft(component)).ToArray();
 
     public static IReadOnlyList<AfterburnerRangeSample>? ReadAfterburnerRanges(JetNozzle nozzle)
     {
-        if (_afterburnerFields is not { } fields || fields.Array.GetValue(nozzle) is not Array afterburners)
+        if (_afterburners is not { } fields || fields.Array.GetValue(nozzle) is not Array afterburners)
         {
             return null;
         }

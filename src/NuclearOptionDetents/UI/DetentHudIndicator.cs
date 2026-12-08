@@ -78,27 +78,23 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
             return;
         }
 
-        var cachedPair = ReferenceEquals(_displayAircraft, aircraft) && _displayGauge != null;
-        if (cachedPair && (runtime.HasCustomThrottleDisplayRange(aircraft) || Time.unscaledTime < _nextDisplayRangeProbeTime))
+        if (ReferenceEquals(_displayAircraft, aircraft) && _displayGauge != null &&
+            (runtime.HasCustomThrottleDisplayRange(aircraft) || Time.unscaledTime < _nextDisplayRangeProbeTime))
         {
             return;
         }
 
         var gauge = hud.GetComponentInChildren<ThrottleGauge>(true);
-        if (gauge == null)
+        if (gauge != null)
         {
-            _nextDisplayRangeProbeTime = Time.unscaledTime + DisplayRangeRetrySeconds;
-            runtime.SetCustomThrottleDisplayRange(aircraft, null);
-            return;
-        }
-
-        _displayAircraft = aircraft;
-        _displayGauge = gauge;
-        if (ThrottleGaugeData.TryGetDryDisplayRange(gauge, out var start, out var end))
-        {
-            _nextDisplayRangeProbeTime = 0f;
-            runtime.SetCustomThrottleDisplayRange(aircraft, (start, end));
-            return;
+            _displayAircraft = aircraft;
+            _displayGauge = gauge;
+            if (ThrottleGaugeData.TryGetDryDisplayRange(gauge, out var start, out var end))
+            {
+                _nextDisplayRangeProbeTime = 0f;
+                runtime.SetCustomThrottleDisplayRange(aircraft, (start, end));
+                return;
+            }
         }
 
         _nextDisplayRangeProbeTime = Time.unscaledTime + DisplayRangeRetrySeconds;
@@ -202,7 +198,7 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
         }
 
         var sourcePosition = _hudCenter!.InverseTransformPoint(source.transform.position);
-        var labelPosition = sourcePosition + new Vector3(0f, -Mathf.Max(22f, source.fontSize * 0.65f), 0f);
+        var labelPosition = sourcePosition + new Vector3(0f, -Mathf.Max(22f, fontSize), 0f);
         if (label.transform.localPosition != labelPosition)
         {
             label.transform.localPosition = labelPosition;

@@ -13,12 +13,12 @@ internal sealed record AirframePreset(
     int? AfterburnerNozzleCount = null,
     float? AfterburnerStart = null,
     float? AfterburnerEnd = null,
-    float? AfterburnerDetentBoundary = null)
+    float? DetentBoundary = null)
 {
     public bool HasAirbrake => AirbrakePath != AirbrakePath.None;
     public bool HasAfterburner => AfterburnerNozzleCount.HasValue;
     public float? IdleAirbrakeBoundary => HasAirbrake ? 0f : null;
-    public float? AfterburnerDetentBoundary { get; } = AfterburnerDetentBoundary ?? AfterburnerStart;
+    public float? AfterburnerDetentBoundary => DetentBoundary ?? AfterburnerStart;
 }
 
 internal enum AirbrakePath
@@ -42,10 +42,10 @@ internal static class AfterburnerCompatibility
         bool liveRangeConfirmed,
         float liveStart)
     {
-        var presetStart = Math.Min(preset?.AfterburnerDetentBoundary ?? 1f, preset?.AfterburnerStart ?? 1f);
+        var presetBoundary = Math.Min(preset?.AfterburnerDetentBoundary ?? 1f, preset?.AfterburnerStart ?? 1f);
         return liveRangeConfirmed && float.IsFinite(liveStart)
-            ? Math.Min(presetStart, liveStart)
-            : presetStart;
+            ? Math.Min(presetBoundary, liveStart)
+            : presetBoundary;
     }
 
     /// <summary>
@@ -59,13 +59,15 @@ internal static class AfterburnerCompatibility
         out float start,
         out float end)
     {
-        start = 0f;
-        end = 0f;
-        if (preset?.AfterburnerStart is not float expectedStart ||
-            preset.AfterburnerEnd is not float expectedEnd ||
-            preset.AfterburnerNozzleCount is not int expectedNozzleCount ||
+        if (preset is not
+            {
+                AfterburnerStart: float expectedStart,
+                AfterburnerEnd: float expectedEnd,
+                AfterburnerNozzleCount: int expectedNozzleCount,
+            } ||
             nozzles.Count != expectedNozzleCount)
         {
+            start = end = 0f;
             return false;
         }
 
@@ -88,7 +90,7 @@ internal static class AfterburnerCompatibility
         end = 0f;
         foreach (var nozzle in nozzles)
         {
-            if (nozzle is null || nozzle.Count == 0)
+            if (nozzle is not { Count: > 0 })
             {
                 return false;
             }
@@ -122,7 +124,7 @@ internal static class AirframePresetCatalog
         new("Aryx_CargoPlane1", "MC-260 Chimera", false, AirbrakePath.Split),
         new("Aryx_F16M_KingViper", "F-16M King Viper", false, AirbrakePath.Component, 1, 0.9f, 1f),
         // Stop at the HUD military-power limit; engine validation still requires both nozzles at 0.95.
-        new("Aryx_F22E_StrikeRaptor", "F-22E Strike Raptor", false, AirbrakePath.Component, 2, 0.95f, 1f, AfterburnerDetentBoundary: 0.9f),
+        new("Aryx_F22E_StrikeRaptor", "F-22E Strike Raptor", false, AirbrakePath.Component, 2, 0.95f, 1f, DetentBoundary: 0.9f),
         new("Aryx_Interceptor1", "FS-41 Eclipse", false, AirbrakePath.Component, 2, 0.9f, 1f),
         new("Aryx_LightFighter1", "F-99 Shrike", false, AirbrakePath.Component, 2, 0.9f, 1f),
         new("Aryx_PropAttacker1", "OA-27 Cavalier", false, AirbrakePath.Split),
@@ -150,16 +152,8 @@ internal static class AirframePresetCatalog
 
     public static IReadOnlyList<AirframePreset> All => Presets;
 
-    public static bool TryGet(string id, out AirframePreset preset)
-    {
-        if (string.IsNullOrEmpty(id))
-        {
-            preset = null!;
-            return false;
-        }
-
-        return PresetsById.TryGetValue(id, out preset!);
-    }
+    public static bool TryGet(string id, out AirframePreset preset) =>
+        PresetsById.TryGetValue(id ?? string.Empty, out preset!);
 
     /// <summary>Built-ins win; a matching custom profile is only a fallback for an otherwise unknown ID.</summary>
     public static bool TryGet(string id, CustomAirframeConfig custom, out AirframePreset preset) =>
@@ -172,8 +166,8 @@ internal static class AirframePresetCatalog
         AirframePreset? preset, bool gaugeAirbrake, int ownedAirbrakes, int ownedSplitSurfaces) =>
         preset?.AirbrakePath switch
         {
-            AirbrakePath.Component when ownedAirbrakes > 0 => preset.IdleAirbrakeBoundary ?? 0f,
-            AirbrakePath.Split when ownedSplitSurfaces > 0 => preset.IdleAirbrakeBoundary ?? 0f,
+            AirbrakePath.Component when ownedAirbrakes > 0 => 0f,
+            AirbrakePath.Split when ownedSplitSurfaces > 0 => 0f,
             null when gaugeAirbrake && (ownedAirbrakes > 0 || ownedSplitSurfaces > 0) => 0f,
             _ => null,
         };
