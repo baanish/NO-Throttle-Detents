@@ -69,7 +69,15 @@ With `throttleUseNegative = false`, the public throttle equals
 
 ## Recognized throttle replacement
 
-The mod treats one foreign patch on `PlayerThrottleAxis1Controls()` as
-compatible: the prefix `PRF.Fixes.ThrottleRelativeVelocity.ThrottleAxis1ControlsReplacer`
-from PauelsRandomFixes. [DESIGN.md](DESIGN.md#other-throttle-mods-take-priority)
-describes how other patches are handled.
+The mod recognizes these PauelsRandomFixes prefixes on
+`PlayerThrottleAxis1Controls()`:
+
+- `PRF.Fixes.ThrottleInputFix.PlayerThrottleAxis1ControlsPrefix`
+- `PRF.Fixes.ThrottleRelativeVelocity.ThrottleAxis1ControlsReplacer`
+
+Source inspection of PauelsRandomFixes v0.34.3.0 found that `ThrottleInputFix`
+skips the original and uses a signed accumulator when relative or signed
+throttle is on. The older replacement uses the same condition; later
+versions of that replacement only skip the original in relative mode.
+[DESIGN.md](DESIGN.md#other-throttle-mods-take-priority) describes who controls
+the detents.

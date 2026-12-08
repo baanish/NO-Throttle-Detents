@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using NuclearOptionDetents.Compatibility;
 using NuclearOptionDetents.Core;
 using TMPro;
 using UnityEngine;
@@ -17,15 +18,6 @@ internal sealed class DetentHudIndicator
     private const float DisplayRangeRetrySeconds = 0.25f;
     private static readonly FieldInfo? ThrottleLabelField =
         AccessTools.DeclaredField(typeof(ThrottleGauge), "throttleLabel");
-    private static readonly FieldInfo? ThrottleRegionsField =
-        AccessTools.DeclaredField(typeof(ThrottleGauge), "throttleRegions");
-    private static readonly Type? ThrottleRegionType = ThrottleRegionsField?.FieldType.GetElementType();
-    private static readonly FieldInfo? RegionShowPercentField =
-        ThrottleRegionType is null ? null : AccessTools.DeclaredField(ThrottleRegionType, "showPercent");
-    private static readonly FieldInfo? RegionStartField =
-        ThrottleRegionType is null ? null : AccessTools.DeclaredField(ThrottleRegionType, "start");
-    private static readonly FieldInfo? RegionEndField =
-        ThrottleRegionType is null ? null : AccessTools.DeclaredField(ThrottleRegionType, "end");
 
     private FlightHud? _hud;
     private Aircraft? _displayAircraft;
@@ -91,7 +83,7 @@ internal sealed class DetentHudIndicator
 
         _displayAircraft = aircraft;
         _displayGauge = gauge;
-        if (TryGetDryDisplayRange(gauge!, out var start, out var end))
+        if (ThrottleGaugeData.TryGetDryDisplayRange(gauge!, out var start, out var end))
         {
             _nextDisplayRangeProbeTime = 0f;
             RuntimeController.SetCustomThrottleDisplayRange(aircraft!, start, end);
@@ -289,39 +281,4 @@ internal sealed class DetentHudIndicator
     private static bool IsAlive(UnityEngine.Object? value) =>
         !ReferenceEquals(value, null) && value != null;
 
-    private static bool TryGetDryDisplayRange(ThrottleGauge gauge, out double start, out double end)
-    {
-        start = 0;
-        end = 1;
-        if (ThrottleRegionsField?.GetValue(gauge) is not Array regions ||
-            RegionShowPercentField is null || RegionStartField is null || RegionEndField is null)
-        {
-            return false;
-        }
-
-        const double dryRangeProbe = 0.5;
-        for (var index = 0; index < regions.Length; index++)
-        {
-            var region = regions.GetValue(index);
-            if (region is null || RegionShowPercentField.GetValue(region) is not bool showPercent || !showPercent)
-            {
-                continue;
-            }
-
-            if (RegionStartField.GetValue(region) is not float candidateStart ||
-                RegionEndField.GetValue(region) is not float candidateEnd)
-            {
-                continue;
-            }
-            if (candidateEnd > candidateStart &&
-                dryRangeProbe >= candidateStart && dryRangeProbe <= candidateEnd)
-            {
-                start = candidateStart;
-                end = candidateEnd;
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

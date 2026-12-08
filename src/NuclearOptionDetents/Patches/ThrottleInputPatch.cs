@@ -1,6 +1,9 @@
+using System;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using HarmonyLib.Public.Patching;
+using NuclearOptionDetents.Compatibility;
 using NuclearOptionDetents.Core;
 
 namespace NuclearOptionDetents.Patches;
@@ -11,104 +14,80 @@ namespace NuclearOptionDetents.Patches;
 /// </summary>
 internal static class ThrottleInputPatch
 {
-    // The one external relative-throttle integrator known to keep vanilla's signed accumulator.
-    private const string PauelsThrottlePatchType = "PRF.Fixes.ThrottleRelativeVelocity";
-    private const string PauelsThrottlePatchMethod = "ThrottleAxis1ControlsReplacer";
+    private static (Patch[], Patch[], Patch[], Patch[], Patch[]) _patches;
+    private static bool _foreignPatches;
+    private static bool _legacyPrf;
+    private static PrfThrottleInput? _prf;
 
-    private static bool _originalRanLastCall = true;
-    private static bool _externalUsesSignedMapping;
-    private static bool _foreignPatchStatusKnown;
-    private static bool _foreignThrottlePatchPresent;
-
-    /// <summary>
-    /// Tells the runtime whether another mod skipped the original method this frame, and if so whether
-    /// that mod still writes vanilla's signed accumulator. Harmony ownership is read once per seat entry.
-    /// </summary>
     [HarmonyPriority(Priority.Last)]
     public static void Postfix(
         PilotPlayerState __instance,
         MethodBase __originalMethod,
         bool __runOriginal)
     {
-        if (!_foreignPatchStatusKnown)
+        try
         {
-            _foreignThrottlePatchPresent = HasForeignThrottlePatch(__originalMethod);
-            _foreignPatchStatusKnown = true;
+            ReadPatchOwnership(__originalMethod);
+            RuntimeController.ObserveThrottle(
+                __instance, __runOriginal, !__runOriginal && _legacyPrf,
+                __runOriginal ? null : _prf, _foreignPatches);
         }
-
-        if (__runOriginal)
+        catch (Exception exception)
         {
-            _originalRanLastCall = true;
-            _externalUsesSignedMapping = false;
+            RuntimeController.ResetIfLocalState(__instance);
+            RuntimeController.ReportPatchFailure("Throttle ownership", exception);
         }
-        else if (_originalRanLastCall)
-        {
-            _originalRanLastCall = false;
-            _externalUsesSignedMapping = HasPauelsThrottlePatch(__originalMethod);
-        }
-
-        RuntimeController.ObserveThrottle(
-            __instance,
-            externalRelativeThrottleIntegrator: !__runOriginal,
-            externalUsesSignedMapping: _externalUsesSignedMapping,
-            foreignThrottlePatchPresent: _foreignThrottlePatchPresent);
     }
 
-    public static void ResetPatchDetection()
+    private static void ReadPatchOwnership(MethodBase method)
     {
-        _originalRanLastCall = true;
-        _externalUsesSignedMapping = false;
-        _foreignPatchStatusKnown = false;
-        _foreignThrottlePatchPresent = false;
-    }
-
-    /// <summary>Identifies PauelsRandomFixes by patch type and method name; any other replacement is treated as an unknown mapping and disables the detents.</summary>
-    private static bool HasPauelsThrottlePatch(MethodBase method)
-    {
-        var patchInfo = Harmony.GetPatchInfo(method);
-        if (patchInfo is null)
+        var info = method.GetPatchInfo();
+        if (info is null)
         {
-            return false;
+            _patches = default;
+            _legacyPrf = _foreignPatches = false;
+            _prf = null;
+            return;
         }
 
-        if (patchInfo.Prefixes.Count != 1)
+        var patches = (info.prefixes, info.postfixes, info.transpilers, info.finalizers, info.ilmanipulators);
+        if (_patches == patches)
         {
-            return false;
+            return;
         }
 
-        var patchMethod = patchInfo.Prefixes[0].PatchMethod;
-        return patchMethod.Name == PauelsThrottlePatchMethod &&
-               patchMethod.DeclaringType?.FullName == PauelsThrottlePatchType;
-    }
-
-    /// <summary>Finds another Harmony owner on this throttle method, excluding this mod and the supported PRF replacement.</summary>
-    private static bool HasForeignThrottlePatch(MethodBase method)
-    {
-        var patchInfo = Harmony.GetPatchInfo(method);
-        if (patchInfo is null)
+        _legacyPrf = false;
+        _prf = null;
+        var skippers = info.prefixes.Where(patch => patch.PatchMethod.ReturnType == typeof(bool)).ToArray();
+        var replacement = skippers.Length == 1 ? skippers[0] : null;
+        if (replacement?.PatchMethod is { } prefix &&
+            prefix.DeclaringType is { } type &&
+            type.Assembly.GetName().Name == "Pauel3312.PauelsRandomFixes")
         {
-            return false;
+            if (type.FullName == "PRF.Fixes.ThrottleRelativeVelocity" &&
+                prefix.Name == "ThrottleAxis1ControlsReplacer")
+            {
+                _legacyPrf = true;
+            }
+            else if (type.FullName == "PRF.Fixes.ThrottleInputFix" &&
+                     prefix.Name == "PlayerThrottleAxis1ControlsPrefix")
+            {
+                _prf = PrfThrottleInput.TryBind(type);
+            }
         }
 
-        return patchInfo.Prefixes
-            .Concat(patchInfo.Postfixes)
-            .Concat(patchInfo.Transpilers)
-            .Concat(patchInfo.Finalizers)
-            .Any(patch =>
-                patch.owner != PatchInstaller.HarmonyId &&
-                !(patch.PatchMethod.Name == PauelsThrottlePatchMethod &&
-                  patch.PatchMethod.DeclaringType?.FullName == PauelsThrottlePatchType));
+        _foreignPatches = info.prefixes.Concat(info.postfixes).Concat(info.transpilers)
+            .Concat(info.finalizers).Concat(info.ilmanipulators)
+            .Any(patch => patch.owner != PatchInstaller.HarmonyId &&
+                          (patch != replacement || (!_legacyPrf && _prf is null)));
+        _patches = patches;
     }
 }
 
 /// <summary>Drops all cached local-player state when the pilot leaves the seat.</summary>
 internal static class PilotStateLeavePatch
 {
-    public static void Prefix(PilotPlayerState __instance)
-    {
-        ThrottleInputPatch.ResetPatchDetection();
-        RuntimeController.ResetIfLocalState(__instance);
-    }
+    public static void Prefix(PilotPlayerState __instance) => RuntimeController.ResetIfLocalState(__instance);
 }
 
 /// <summary>Catches frames where the throttle observer did not run, so pending holds are cancelled when controls are interrupted.</summary>

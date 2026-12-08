@@ -30,7 +30,9 @@ internal readonly struct RuntimeReadinessInput
         bool hasAirbrake,
         bool hasAfterburner,
         bool interiorDetentsEnabled = false,
-        bool interiorDetentsConfigured = false)
+        bool interiorDetentsConfigured = false,
+        bool relativeThrottle = false,
+        string? throttleBypassReason = null)
     {
         (MasterEnabled, IdleEnabled, AfterburnerEnabled, PatchStatusKnown,
             ThrottleObserverActive, IdleGateActive, AfterburnerGateActive,
@@ -42,6 +44,8 @@ internal readonly struct RuntimeReadinessInput
                 hasPlayerAircraft, airframeSupported, isCollective, throttleDevice,
                 aircraftCapabilitiesKnown, hasAirbrake, hasAfterburner, interiorDetentsEnabled,
                 interiorDetentsConfigured);
+        RelativeThrottle = relativeThrottle;
+        ThrottleBypassReason = throttleBypassReason;
     }
 
     public bool MasterEnabled { get; }
@@ -60,6 +64,8 @@ internal readonly struct RuntimeReadinessInput
     public bool HasAfterburner { get; }
     public bool InteriorDetentsEnabled { get; }
     public bool InteriorDetentsConfigured { get; }
+    public bool RelativeThrottle { get; }
+    public string? ThrottleBypassReason { get; }
 }
 
 internal readonly struct RuntimeReadinessResult
@@ -124,13 +130,17 @@ internal static class RuntimeReadinessPolicy
             return Result(RuntimeReadinessState.NotApplicable, "NOT APPLICABLE - Collective aircraft");
         }
 
-        if (input.ThrottleDevice == ThrottleInputDevice.Analog)
+        if (input.ThrottleBypassReason is { } reason)
         {
-            return Result(RuntimeReadinessState.NotApplicable, "NOT APPLICABLE - Analog throttle axis not supported");
+            return Result(RuntimeReadinessState.NotApplicable, $"NOT APPLICABLE - {reason}");
         }
 
-        // Detents engage on the first throttle key or button press; until then, or if detection fails, they are off.
-        if (input.ThrottleDevice == ThrottleInputDevice.Unknown)
+        if (!input.RelativeThrottle && input.ThrottleDevice is ThrottleInputDevice.Analog or ThrottleInputDevice.SplitAnalog)
+        {
+            return Result(RuntimeReadinessState.NotApplicable, "NOT APPLICABLE - Absolute throttle axis");
+        }
+
+        if (!input.RelativeThrottle && input.ThrottleDevice == ThrottleInputDevice.Unknown)
         {
             return Result(RuntimeReadinessState.Waiting, "WAITING - Press a throttle key");
         }

@@ -175,6 +175,7 @@ internal static class RuntimeCompatibility
         if (readsNegativeThrottle)
         {
             RequireDirectField(typeof(PlayerSettings), "throttleUseNegative", typeof(bool), isStatic: true);
+            RequireDirectField(typeof(PlayerSettings), "throttleUseRelative", typeof(bool), isStatic: true);
         }
     }
 

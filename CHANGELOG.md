@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Restores detents with PauelsRandomFixes' `ThrottleInputFix`.
+- Adds detents for relative analog throttle axes.
+- Detects airbrake and afterburner detents on eligible add-on aircraft without presets.
+
+Automated in-game checks on Steam build 26327221 covered the KR-67 Ifrit and
+F-4E Phantom II 1.1.5 with Rewired button and relative axis input. Both stops
+held and released with PauelsRandomFixes absent and with its throttle fix
+active, with its own detents off and on. With those detents on, only the
+PauelsRandomFixes holds applied. Separate Ifrit checks covered absolute-axis
+bypass, live ownership changes, and enabling the throttle fix after seating.
+No manual flight or multiplayer check was performed for this change.
+
 ## 0.6.0
 
 - Adds an optional double tap at each end. With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a second tap within `DoubleTapMilliseconds` of letting go of the first goes straight into afterburner or the airbrake. Both are off by default. The window defaults to 200 ms, with a range of 50 to 500 ms.

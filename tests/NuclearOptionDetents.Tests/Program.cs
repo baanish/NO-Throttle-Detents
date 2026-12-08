@@ -1010,7 +1010,7 @@ internal static class Program
     {
         var result = Readiness(throttleDevice: ThrottleInputDevice.Analog);
         Equal(RuntimeReadinessState.NotApplicable, result.State);
-        Equal("NOT APPLICABLE - Analog throttle axis not supported", result.DisplayText);
+        Equal("NOT APPLICABLE - Absolute throttle axis", result.DisplayText);
     }
 
     private static void ReadinessWaitsForPatchInstallation()
@@ -1146,10 +1146,13 @@ internal static class Program
         }
 
         True(AirframePresetCatalog.TryGet("Multirole1", out var ifrit));
-        True(AirframePresetCatalog.AfterburnerRangeMatches(ifrit, 0.9f, 1f));
-        False(AirframePresetCatalog.AfterburnerRangeMatches(ifrit, 0.85f, 1f));
+        True(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit,
+            new[] { NozzleWithRange(0.9f, 1f), NozzleWithRange(0.9f, 1f) }, out _, out _));
+        False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit,
+            new[] { NozzleWithRange(0.85f, 1f), NozzleWithRange(0.85f, 1f) }, out _, out _));
         True(AirframePresetCatalog.TryGet("Fighter1", out var revoker));
-        True(AirframePresetCatalog.AfterburnerRangeMatches(revoker, 0.9f, 1f));
+        True(AfterburnerCompatibility.TryAggregatePinnedRanges(revoker,
+            new[] { NozzleWithRange(0.9f, 1f) }, out _, out _));
     }
 
     private static void SensitivityScopeIsLimitedToDetentedAircraft()
@@ -1167,18 +1170,21 @@ internal static class Program
         foreach (var id in detentedIds)
         {
             True(AirframePresetCatalog.TryGet(id, out var preset));
-            True(AirframePresetCatalog.SupportsDetents(preset, runtimeCollective: false));
+            True(AirframePresetCatalog.AllowsNonCollectiveDetents(preset, runtimeCollective: false) &&
+                (preset.HasAirbrake || preset.HasAfterburner));
         }
 
         foreach (var id in new[] { "COIN", "EW1", "AttackHelo1", "UtilityHelo1", "QuadVTOL1" })
         {
             True(AirframePresetCatalog.TryGet(id, out var preset));
-            False(AirframePresetCatalog.SupportsDetents(preset, runtimeCollective: false));
+            False(AirframePresetCatalog.AllowsNonCollectiveDetents(preset, runtimeCollective: false) &&
+                (preset.HasAirbrake || preset.HasAfterburner));
         }
 
         True(AirframePresetCatalog.TryGet("Multirole1", out var ifrit));
-        False(AirframePresetCatalog.SupportsDetents(ifrit, runtimeCollective: true));
-        False(AirframePresetCatalog.SupportsDetents(null, runtimeCollective: false));
+        False(AirframePresetCatalog.AllowsNonCollectiveDetents(ifrit, runtimeCollective: true));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(null, false, 1, 1));
+        Equal<float?>(null, AfterburnerCompatibility.InferDetentBoundary(0.9f, Array.Empty<AfterburnerNozzleSample>()));
     }
 
     private static void AllAfterburnerNozzlesMustMatch()
@@ -1818,7 +1824,10 @@ internal static class Program
     {
         False(AirframePresetCatalog.TryGet("NewAircraft_0", out _));
         False(AirframePresetCatalog.TryGet(string.Empty, out _));
-        False(AirframePresetCatalog.CanGate(null, AirframeFeature.Airbrake, runtimeCollective: false, liveFeatureConfirmed: true));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(null, false, 1, 1));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(null, true, 0, 0));
+        Equal<float?>(0f, AirframePresetCatalog.ResolveIdleBoundary(null, true, 1, 0));
+        Equal<float?>(0f, AirframePresetCatalog.ResolveIdleBoundary(null, true, 0, 1));
     }
 
     private static void AirframePresetLookupAcceptsRuntimeCasing()
@@ -1834,26 +1843,29 @@ internal static class Program
     private static void CollectiveAndRuntimeCollectiveBypass()
     {
         True(AirframePresetCatalog.TryGet("AttackHelo1", out var helo));
-        False(AirframePresetCatalog.CanGate(helo, AirframeFeature.Airbrake, runtimeCollective: false, liveFeatureConfirmed: true));
+        False(AirframePresetCatalog.AllowsNonCollectiveDetents(helo, runtimeCollective: false));
 
         True(AirframePresetCatalog.TryGet("Multirole1", out var jet));
-        False(AirframePresetCatalog.CanGate(jet, AirframeFeature.Airbrake, runtimeCollective: true, liveFeatureConfirmed: true));
+        False(AirframePresetCatalog.AllowsNonCollectiveDetents(jet, runtimeCollective: true));
     }
 
     private static void UnsupportedExpectedFeatureBypasses()
     {
         True(AirframePresetCatalog.TryGet("COIN", out var prop));
-        False(AirframePresetCatalog.CanGate(prop, AirframeFeature.Airbrake, runtimeCollective: false, liveFeatureConfirmed: true));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(prop, true, 1, 1));
         True(AirframePresetCatalog.TryGet("trainer", out var trainer));
-        False(AirframePresetCatalog.CanGate(trainer, AirframeFeature.Afterburner, runtimeCollective: false, liveFeatureConfirmed: true));
+        False(AfterburnerCompatibility.TryAggregatePinnedRanges(trainer,
+            new[] { NozzleWithRange(0.9f, 1f) }, out _, out _));
     }
 
     private static void LiveConfirmationIsRequired()
     {
         True(AirframePresetCatalog.TryGet("Multirole1", out var jet));
-        False(AirframePresetCatalog.CanGate(jet, AirframeFeature.Airbrake, runtimeCollective: false, liveFeatureConfirmed: false));
-        True(AirframePresetCatalog.CanGate(jet, AirframeFeature.Airbrake, runtimeCollective: false, liveFeatureConfirmed: true));
-        True(AirframePresetCatalog.CanGate(jet, AirframeFeature.Afterburner, runtimeCollective: false, liveFeatureConfirmed: true));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 0, 0));
+        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 1, 0));
+        Equal<float?>(0f, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 0, 1));
+        True(AfterburnerCompatibility.TryAggregatePinnedRanges(jet,
+            new[] { NozzleWithRange(0.9f, 1f), NozzleWithRange(0.9f, 1f) }, out _, out _));
     }
 
     private static void RuntimeReconfigurePreservesLowerHoldingState()

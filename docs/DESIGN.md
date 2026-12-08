@@ -13,21 +13,18 @@ Two smaller patches support that one. A postfix on `PlayerControls()` cancels
 a pending hold on frames where the throttle method did not run, and a prefix
 on `LeaveState()` resets everything when the pilot leaves the seat.
 
-## A detent needs the local pilot, a matched aircraft, and a key or button throttle
+## A detent needs the local pilot, matching parts, and incremental input
 
 The runtime writes nothing unless all of these hold:
 
 - `GameManager.IsLocalAircraft` accepts the aircraft.
-- The aircraft's `UnitDefinition.jsonKey` has a built-in preset in
-  `AirframePresetCatalog`, or the player enabled a custom profile for that
-  exact ID.
+- A built-in preset, an enabled custom profile for that exact ID, or a
+  fixed-wing throttle gauge declares the endpoint.
 - Live components confirm the capability the detent protects (see
   [capability discovery](#capability-discovery-confirms-parts-at-seat-entry)).
-- The last input on the Throttle action came from a key or button (Rewired
-  `GetCurrentInputSources`). The game ramps digital input the same way whether
-  or not Use Throttle Relative Axis is on, so that setting does not matter.
-  Analog throttle axes are not supported: in absolute mode the game sets the
-  throttle straight from the lever, and pinning it would fight the lever.
+- The Throttle action comes from a key, a button, or an analog axis used
+  as relative input. Rewired `GetCurrentInputSources` identifies the device.
+  An axis that sets an absolute throttle position stays untouched.
 - The aircraft is not collective.
 - Auto Hover is off, and no other mod is publishing the throttle.
 
@@ -97,13 +94,17 @@ built-in aircraft adds its custom detents on top.
 
 When the local player enters an aircraft, the runtime scans `Airbrake`,
 `ControlSurface`, and `JetNozzle` components and keeps only those whose owner
-field points at that aircraft. A preset and the live components must agree:
+field points at that aircraft, even if the game unparented the part. A preset
+and the live components must agree:
 
 - A component-airbrake preset needs at least one owned `Airbrake`.
 - A split-airbrake preset needs an owned `ControlSurface` with positive
   `maxSplit`.
 - An afterburner preset needs exactly its nozzle count, with every nozzle's
   afterburner range matching the preset. The AB-4 therefore needs all four.
+
+For an aircraft with no preset or enabled custom profile, see the
+[aircraft discovery rules](AIRFRAME-PRESETS.md#aircraft-without-a-preset).
 
 If an expected part is still missing, the runtime rescans: up to 12 scans
 0.25 s apart, about three seconds. A capability still unconfirmed after that
@@ -119,18 +120,18 @@ by the step vanilla should have taken, and leaves the frame alone if not.
 
 ## Other throttle mods take priority
 
-The throttle postfix runs at Harmony `Priority.Last`, so it sees the final
-value any other patch produced. It reads Harmony's patch list for the
-throttle method once per seat entry, not every frame.
+The throttle postfix runs at Harmony `Priority.Last`. It checks patch
+ownership again when Harmony changes the throttle method's patch list.
 
-- PauelsRandomFixes' `ThrottleRelativeVelocity` prefix replaces the game's
-  step but keeps its signed accumulator, so the detents keep working and the
-  multiplier defers to that mod's sensitivity.
+- With PauelsRandomFixes' `ThrottleInputFix` or `ThrottleRelativeVelocity`,
+  detents use that prefix's accumulator mapping and leave sensitivity to it.
+- With a positive `ThrottleInputFix` hold, Nuclear Option Detents steps aside
+  at the endpoints PauelsRandomFixes has initialized. Custom dry detents
+  still work.
 - Any other prefix that skips the original turns the detents off, because its
   accumulator mapping is unknown.
-- Any other patch that publishes a throttle value different from the
-  accumulator makes detents and sensitivity yield until the values match
-  again.
+- A foreign patch that publishes a throttle value different from the
+  accumulator makes detents and sensitivity yield until the values match.
 
 ## The HUD indicator mirrors the hold
 
