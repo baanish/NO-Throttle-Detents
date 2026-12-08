@@ -42,16 +42,13 @@ internal sealed class CustomAircraftProfiles
             EditorSection,
             "SelectedAircraftId",
             string.Empty,
-            new ConfigDescription(
+            ModConfig.Describe(
                 "Choose an installed aircraft, then edit only that aircraft's profile.",
-                null,
-                new ConfigurationManagerAttributes
-                {
-                    CustomDrawer = DrawEditor,
-                    DispName = "Aircraft Profile",
-                    HideDefaultButton = true,
-                    Order = 100,
-                }));
+                "Aircraft Profile",
+                100,
+                customDrawer: DrawEditor,
+                readOnly: null,
+                hideDefaultButton: true));
 
         EnsureSelection();
     }
@@ -147,14 +144,13 @@ internal sealed class CustomAircraftProfiles
                 {
                     _selectedAircraft.Value = identity.Id;
                     _selectorScroll = null;
-                    selectedId = identity.Id;
                 }
             }
             GUILayout.EndScrollView();
             GUILayout.EndVertical();
         }
 
-        if (_profiles.TryGetValue(selectedId, out var profile))
+        if (_profiles.TryGetValue(_selectedAircraft.Value, out var profile))
         {
             DrawProfile(profile);
         }
@@ -301,18 +297,15 @@ internal sealed class CustomAircraftProfiles
         {
             _id = id;
             var section = ProfileSectionPrefix + Uri.EscapeDataString(id);
-            ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null, bool editable = true)
+            ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null)
             {
                 var entry = config.Bind(section, key, defaultValue, Hidden(description, range));
-                if (editable)
-                {
-                    _editable.Add(entry);
-                }
+                _editable.Add(entry);
                 return entry;
             }
 
             var defaults = CustomAirframeConfig.Disabled;
-            DisplayName = Bind("DisplayName", displayName, "Last observed aircraft name.", editable: false);
+            DisplayName = config.Bind(section, "DisplayName", displayName, Hidden("Last observed aircraft name."));
             Enabled = Bind("Enabled", defaults.Enabled, "Enable this custom profile.");
             AirbrakePath = Bind("AirbrakePath", defaults.AirbrakePath, "Idle airbrake implementation.");
             HasAfterburner = Bind("HasAfterburner", defaults.HasAfterburner, "Whether this aircraft has afterburner.");

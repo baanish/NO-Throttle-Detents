@@ -92,19 +92,9 @@ internal sealed record CustomAirframeConfig(
         }
 
         Array.Sort(parsed);
-        var count = 0;
-        var previous = double.NegativeInfinity;
-        foreach (var fraction in parsed)
-        {
-            if (fraction - previous > 0.000001)
-            {
-                parsed[count++] = fraction;
-            }
-            previous = fraction;
-        }
-
-        Array.Resize(ref parsed, count);
-        fractions = parsed;
+        fractions = parsed
+            .Where((fraction, index) => index == 0 || fraction - parsed[index - 1] > 0.000001)
+            .ToArray();
         return true;
     }
 }

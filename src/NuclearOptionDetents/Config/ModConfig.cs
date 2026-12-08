@@ -126,13 +126,13 @@ internal sealed class ModConfig
     public ConfigEntry<bool> NetworkValidation { get; }
     public ConfigEntry<int> NetworkValidationOwner { get; }
 
-    private static ConfigDescription Describe(
+    internal static ConfigDescription Describe(
         string description,
         string displayName,
         int order,
         AcceptableValueBase? acceptableValues = null,
         Action<ConfigEntryBase>? customDrawer = null,
-        bool readOnly = false,
+        bool? readOnly = false,
         bool hideDefaultButton = false) =>
         new(
             description,
