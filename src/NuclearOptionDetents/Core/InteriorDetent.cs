@@ -194,8 +194,7 @@ internal sealed class InteriorDetentRuntime
         const double offset = DetentRuntime.InwardOffset;
         var (boundary, percent) = _stops[_activeIndex];
         var approach = boundary - Direction(_activeCommand) * offset;
-        var parked = SimulatedThrottleMapping.ClampPublic(
-            Math.Clamp(approach, _displayStart + offset, _displayEnd - offset));
+        var parked = Math.Clamp(approach, _displayStart + offset, _displayEnd - offset);
         _lastThrottle = parked;
         return new(true, EndpointDetentState.Holding, _elapsedSeconds, percent,
             parked, SimulatedThrottleMapping.ToSimulated(parked, range));

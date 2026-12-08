@@ -19,7 +19,8 @@ public readonly record struct DetentRuntimeInput(
     SimulatedThrottleRange ThrottleRange = SimulatedThrottleRange.NegativeOneToOne)
 {
     internal bool IsBypassed => !MasterEnabled || !RelativeThrottleMode;
-    internal bool CanHold => !IsBypassed && ControlsEnabled && !Paused && !AxisModifierHeld && !SuspendState;
+    internal bool CancelHold => !ControlsEnabled || Paused || AxisModifierHeld;
+    internal bool CanHold => !IsBypassed && !CancelHold && !SuspendState;
 }
 
 /// <summary>Read-only result of one coordinated detent update.</summary>
@@ -104,44 +105,42 @@ public sealed class DetentRuntime
     public DetentRuntimeSnapshot Update(in DetentRuntimeInput input)
     {
         var bypassed = input.IsBypassed;
-        if (!input.SuspendState || bypassed)
+        var requested = SimulatedThrottleMapping.ClampPublic(input.Throttle);
+        if (input.SuspendState && !bypassed)
         {
-            var command = input.AxisModifierHeld ? ThrottleCommand.Neutral : input.Command;
-            IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, command,
-                input.ControlsEnabled, input.Paused, input.AxisModifierHeld, !bypassed && input.IdleEnabled));
-            AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, command,
-                input.ControlsEnabled, input.Paused, input.AxisModifierHeld, !bypassed && input.AfterburnerEnabled));
+            return _snapshot = CreateSnapshot(bypassed: false, requested, input.SimulatedThrottle);
         }
 
-        var requested = SimulatedThrottleMapping.ClampPublic(input.Throttle);
-        var effectiveThrottle = requested;
-        var simulatedThrottle = input.SimulatedThrottle;
-        var idleHeld = false;
-        var afterburnerHeld = false;
+        IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command,
+            input.CancelHold, !bypassed && input.IdleEnabled));
+        AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command,
+            input.CancelHold, !bypassed && input.AfterburnerEnabled));
+
         if (input.CanHold)
         {
             var epsilon = IdleDetent.EndpointEpsilon;
             var idlePark = IdleDetent.Boundary + InwardOffset;
             var dryPark = AfterburnerDetent.Boundary - InwardOffset;
-            if (input.IdleEnabled && IdleDetent.State != EndpointDetentState.Unlocked &&
+            if (IdleDetent.State != EndpointDetentState.Unlocked &&
                 requested <= IdleDetent.Boundary + epsilon &&
                 PushesInto(input.Command, ThrottleCommand.Decrease, requested, idlePark))
             {
-                effectiveThrottle = SimulatedThrottleMapping.ClampPublic(Math.Max(requested, idlePark));
-                simulatedThrottle = SimulatedThrottleMapping.ToSimulated(effectiveThrottle, input.ThrottleRange);
-                idleHeld = true;
+                var parked = SimulatedThrottleMapping.ClampPublic(Math.Max(requested, idlePark));
+                return _snapshot = CreateSnapshot(bypassed, parked,
+                    SimulatedThrottleMapping.ToSimulated(parked, input.ThrottleRange), idleHeld: true);
             }
-            else if (input.AfterburnerEnabled && AfterburnerDetent.State != EndpointDetentState.Unlocked &&
-                     requested >= AfterburnerDetent.Boundary - epsilon &&
-                     PushesInto(input.Command, ThrottleCommand.Increase, requested, dryPark))
+
+            if (AfterburnerDetent.State != EndpointDetentState.Unlocked &&
+                requested >= AfterburnerDetent.Boundary - epsilon &&
+                PushesInto(input.Command, ThrottleCommand.Increase, requested, dryPark))
             {
-                effectiveThrottle = SimulatedThrottleMapping.ClampPublic(Math.Min(requested, dryPark));
-                simulatedThrottle = SimulatedThrottleMapping.ToSimulated(effectiveThrottle, input.ThrottleRange);
-                afterburnerHeld = true;
+                var parked = SimulatedThrottleMapping.ClampPublic(Math.Min(requested, dryPark));
+                return _snapshot = CreateSnapshot(bypassed, parked,
+                    SimulatedThrottleMapping.ToSimulated(parked, input.ThrottleRange), afterburnerHeld: true);
             }
         }
 
-        return _snapshot = CreateSnapshot(bypassed, effectiveThrottle, simulatedThrottle, idleHeld, afterburnerHeld);
+        return _snapshot = CreateSnapshot(bypassed, requested, input.SimulatedThrottle);
     }
 
     public void CancelPendingHolds()

@@ -20,11 +20,6 @@ public static class ThrottleOutputOwnership
         }
 
         var expected = SimulatedThrottleMapping.ToPublic(simulatedThrottle, range);
-        if (invertOutput)
-        {
-            expected = 1 - expected;
-        }
-
-        return Math.Abs(publicThrottle - expected) > AlignmentTolerance;
+        return Math.Abs(publicThrottle - (invertOutput ? 1 - expected : expected)) > AlignmentTolerance;
     }
 }

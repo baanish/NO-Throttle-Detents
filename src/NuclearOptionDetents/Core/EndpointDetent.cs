@@ -20,8 +20,6 @@ public readonly record struct EndpointDetentInput(
     double SimulationTime,
     double Throttle,
     ThrottleCommand Command,
-    bool ControlsEnabled = true,
-    bool Paused = false,
     bool CancelHold = false,
     bool Enabled = true);
 
@@ -85,7 +83,6 @@ public sealed class EndpointDetent
         {
             // Disabled detents are deliberately transparent to vanilla behavior.
             State = EndpointDetentState.Unlocked;
-            _elapsedSeconds = 0;
             _wasDisabled = true;
             return State;
         }
@@ -98,7 +95,6 @@ public sealed class EndpointDetent
 
         var lower = _direction == DetentDirection.Lower;
         var atEndpoint = lower ? input.Throttle <= Boundary + EndpointEpsilon : input.Throttle >= Boundary - EndpointEpsilon;
-        var movedAway = lower ? input.Throttle > Boundary + ResetHysteresis : input.Throttle < Boundary - ResetHysteresis;
         var outward = lower ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
         var inward = lower ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
 
@@ -106,6 +102,9 @@ public sealed class EndpointDetent
         {
             // Crossing back inward is always free. Relock only after the value itself
             // has cleared the boundary hysteresis, not merely on the first reverse input.
+            var movedAway = lower
+                ? input.Throttle > Boundary + ResetHysteresis
+                : input.Throttle < Boundary - ResetHysteresis;
             if (movedAway)
             {
                 Reset();
@@ -114,7 +113,7 @@ public sealed class EndpointDetent
             return State;
         }
 
-        if (movedAway || input.Command == inward || !atEndpoint || !input.ControlsEnabled || input.Paused || input.CancelHold)
+        if (input.Command == inward || !atEndpoint || input.CancelHold)
         {
             Reset();
             return State;
@@ -123,11 +122,12 @@ public sealed class EndpointDetent
         if (input.Command != outward)
         {
             // Releasing a press shorter than the hold time at the stop is the first tap of a double tap.
-            var tapReleaseTime = State != EndpointDetentState.Holding ? _tapReleaseTime
-                : _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
-                : double.NaN;
-            Reset();
-            _tapReleaseTime = tapReleaseTime;
+            if (State == EndpointDetentState.Holding)
+            {
+                _tapReleaseTime = _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime : double.NaN;
+            }
+            State = EndpointDetentState.Locked;
+            _elapsedSeconds = 0;
             return State;
         }
 
