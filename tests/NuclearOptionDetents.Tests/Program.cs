@@ -359,14 +359,18 @@ internal static class Program
 
     private static void LifecycleResetClearsBoth()
     {
-        var runtime = new DetentRuntime();
-        UnlockRuntimeLower(runtime);
-        runtime.Update(new DetentRuntimeInput(1, 1, ThrottleCommand.Increase));
-        runtime.Update(new DetentRuntimeInput(1.25, 1, ThrottleCommand.Increase));
-        True(runtime.AfterburnerDetent.IsUnlocked);
-        runtime.ResetLifecycle();
-        True(runtime.IdleDetent.IsLocked);
-        True(runtime.AfterburnerDetent.IsLocked);
+        var idle = new DetentRuntime();
+        UnlockRuntimeLower(idle);
+        True(idle.IdleDetent.IsUnlocked);
+        idle.ResetLifecycle();
+        True(idle.IdleDetent.IsLocked);
+
+        var afterburner = new DetentRuntime();
+        afterburner.Update(new DetentRuntimeInput(1, 1, ThrottleCommand.Increase));
+        afterburner.Update(new DetentRuntimeInput(1.25, 1, ThrottleCommand.Increase));
+        True(afterburner.AfterburnerDetent.IsUnlocked);
+        afterburner.ResetLifecycle();
+        True(afterburner.AfterburnerDetent.IsLocked);
     }
 
     private static void CadenceIsIndependent()

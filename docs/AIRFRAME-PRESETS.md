@@ -4,9 +4,11 @@
 holds 24 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
 case. 19 of them are non-collective with an airbrake or afterburner and get
 detents. The 3 collective aircraft and the 2 with neither system stay vanilla.
-For an ID without a preset, an enabled custom profile supplies the endpoint
-rules. Otherwise the runtime checks the throttle gauge and owned parts, as
-described below. It does not add a preset.
+For an ID without a preset, an enabled custom profile with explicit endpoints
+supplies the endpoint rules. A dry-only profile can keep automatic detection
+from the throttle gauge and owned parts, unless `DetectEndpoints` is off.
+Invalid explicit endpoints do not fall back to detection. The runtime does
+not add a preset.
 
 A preset pins the airbrake path (an `Airbrake` component or a split
 `ControlSurface`), the afterburner nozzle count and range, and optionally an
