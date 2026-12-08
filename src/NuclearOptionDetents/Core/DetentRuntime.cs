@@ -60,9 +60,8 @@ public sealed class DetentRuntime
         double afterburnerDoubleTapMilliseconds = 0,
         bool idleHoldReleases = true,
         bool afterburnerHoldReleases = true)
+        : this((idleBoundary, afterburnerBoundary))
     {
-        IdleDetent = new EndpointDetent(DetentDirection.Lower, 0, idleBoundary);
-        AfterburnerDetent = new EndpointDetent(DetentDirection.Upper, 0, afterburnerBoundary);
         Reconfigure(
             idleHoldMilliseconds,
             afterburnerHoldMilliseconds,
@@ -72,22 +71,19 @@ public sealed class DetentRuntime
             afterburnerDoubleTapMilliseconds,
             idleHoldReleases,
             afterburnerHoldReleases);
-        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     internal DetentRuntime(in EffectiveSettings settings, double idleBoundary = 0, double afterburnerBoundary = 1)
-        : this(
-            settings.IdleHoldMilliseconds,
-            settings.AfterburnerHoldMilliseconds,
-            settings.EndpointEpsilon,
-            settings.ResetHysteresis,
-            idleBoundary,
-            afterburnerBoundary,
-            settings.IdleDoubleTapMilliseconds,
-            settings.AfterburnerDoubleTapMilliseconds,
-            settings.IdleHoldReleases,
-            settings.AfterburnerHoldReleases)
+        : this((idleBoundary, afterburnerBoundary))
     {
+        Reconfigure(settings);
+    }
+
+    private DetentRuntime((double Idle, double Afterburner) boundaries)
+    {
+        IdleDetent = new EndpointDetent(DetentDirection.Lower, 0, boundaries.Idle);
+        AfterburnerDetent = new EndpointDetent(DetentDirection.Upper, 0, boundaries.Afterburner);
+        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     public EndpointDetent IdleDetent { get; }
