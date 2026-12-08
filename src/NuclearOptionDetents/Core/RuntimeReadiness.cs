@@ -1,44 +1,31 @@
 namespace NuclearOptionDetents.Core;
 
-internal readonly record struct EndpointDetents(bool Idle, bool Afterburner);
+internal readonly record struct EndpointDetents(bool Idle, bool Afterburner)
+{
+    public bool Any => Idle || Afterburner;
+}
 
 internal readonly record struct RuntimeReadinessInput(
     bool MasterEnabled,
-    bool IdleEnabled,
-    bool AfterburnerEnabled,
+    EndpointDetents Enabled,
     bool? ThrottleObserverActive,
     bool HasPlayerAircraft,
     bool AirframeSupported,
     bool IsCollective,
-    ThrottleInputDevice ThrottleDevice,
-    bool AircraftCapabilitiesKnown,
-    bool HasAirbrake,
-    bool HasAfterburner,
-    bool InteriorDetentsEnabled = false,
-    bool InteriorDetentsConfigured = false,
-    bool RelativeThrottle = false,
-    string? ThrottleBypassReason = null,
-    EndpointDetents Yielded = default);
+    bool? RelativeInput,
+    EndpointDetents? Expected,
+    EndpointDetents Confirmed,
+    EndpointDetents Yielded = default,
+    bool? CustomDetents = null,
+    bool ForeignThrottle = false);
 
 internal static class RuntimeReadinessPolicy
 {
-    public static bool AreEnabledCapabilitiesKnown(
-        bool hasPreset,
-        bool idleEnabled,
-        bool afterburnerEnabled,
-        bool presetHasAirbrake,
-        bool presetHasAfterburner,
-        bool airbrakeConfirmed,
-        bool afterburnerConfirmed) =>
-        hasPreset &&
-        (!idleEnabled || !presetHasAirbrake || airbrakeConfirmed) &&
-        (!afterburnerEnabled || !presetHasAfterburner || afterburnerConfirmed);
-
     public static string Evaluate(RuntimeReadinessInput input)
     {
         if (!input.MasterEnabled)
             return "OFF - Mod disabled";
-        if (!input.IdleEnabled && !input.AfterburnerEnabled && !input.InteriorDetentsConfigured)
+        if (!input.Enabled.Any && input.CustomDetents is null)
             return "OFF - Both detents disabled";
         if (input.ThrottleObserverActive is null)
             return "WAITING - Mod is starting";
@@ -50,19 +37,23 @@ internal static class RuntimeReadinessPolicy
             return "UNSUPPORTED - Not in preset";
         if (input.IsCollective)
             return "NOT APPLICABLE - Collective aircraft";
-        if (input.ThrottleBypassReason is { } reason)
-            return $"NOT APPLICABLE - {reason}";
-        if (!input.RelativeThrottle && input.ThrottleDevice is ThrottleInputDevice.Analog or ThrottleInputDevice.SplitAnalog)
+        if (input.ForeignThrottle)
+            return "NOT APPLICABLE - Another mod is controlling throttle";
+        if (input.RelativeInput == false)
             return "NOT APPLICABLE - Absolute throttle axis";
-        if (!input.RelativeThrottle && input.ThrottleDevice == ThrottleInputDevice.Unknown)
+        if (input.RelativeInput is null)
             return "WAITING - Press a throttle key";
-        if (input.InteriorDetentsConfigured && !input.InteriorDetentsEnabled)
+        if (input.CustomDetents == false)
             return "CAUTION - Custom detent range unavailable";
-        if (!input.AircraftCapabilitiesKnown && !input.InteriorDetentsEnabled)
+
+        var capabilitiesKnown = input.Expected is { } expected &&
+            (!input.Enabled.Idle || !expected.Idle || input.Confirmed.Idle) &&
+            (!input.Enabled.Afterburner || !expected.Afterburner || input.Confirmed.Afterburner);
+        if (!capabilitiesKnown && input.CustomDetents != true)
             return "CAUTION - Systems not confirmed";
 
-        var idleApplies = input.IdleEnabled && input.HasAirbrake && !input.Yielded.Idle;
-        var afterburnerApplies = input.AfterburnerEnabled && input.HasAfterburner && !input.Yielded.Afterburner;
+        var idleApplies = input.Enabled.Idle && input.Confirmed.Idle && !input.Yielded.Idle;
+        var afterburnerApplies = input.Enabled.Afterburner && input.Confirmed.Afterburner && !input.Yielded.Afterburner;
         var endpoints = (idleApplies, afterburnerApplies) switch
         {
             (true, true) => "Detected airbrake and afterburner",
@@ -77,14 +68,14 @@ internal static class RuntimeReadinessPolicy
             (false, true) => "Afterburner (PauelsRandomFixes)",
             _ => null,
         };
-        if (endpoints is null && yielded is not null && !input.InteriorDetentsEnabled)
+        if (endpoints is null && yielded is not null && input.CustomDetents != true)
             return $"NOT APPLICABLE - {yielded}";
         if (yielded is not null)
             endpoints = endpoints is null ? yielded : $"{endpoints} | {yielded}";
-        if (input.InteriorDetentsEnabled)
+        if (input.CustomDetents == true)
             return endpoints is null ? "Custom detents enabled" : $"{endpoints} | Custom detents enabled";
 
-        return endpoints ?? (!input.HasAirbrake && !input.HasAfterburner
+        return endpoints ?? (!input.Confirmed.Any
             ? "NOT APPLICABLE - No matching capability"
             : "OFF - Matching detent disabled");
     }

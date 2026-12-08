@@ -1,4 +1,3 @@
-using System;
 using System.Reflection;
 using HarmonyLib;
 using NuclearOptionDetents.Compatibility;
@@ -13,7 +12,7 @@ namespace NuclearOptionDetents.UI;
 /// inherits the game's font, material, and color instead of hardcoding a style that HUD changes would break.
 /// The clone is owned by this class: every failure path destroys it rather than leaving an orphan on the HUD.
 /// </summary>
-internal sealed class DetentHudIndicator
+internal sealed class DetentHudIndicator(RuntimeController runtime)
 {
     private const float DisplayRangeRetrySeconds = 0.25f;
     private static readonly FieldInfo? ThrottleLabelField =
@@ -27,17 +26,45 @@ internal sealed class DetentHudIndicator
     private TextMeshProUGUI? _sourceLabel;
     private GameObject? _indicatorObject;
     private TextMeshProUGUI? _indicatorLabel;
-    private DetentIndicatorText _lastText;
+    private DetentIndicator _lastIndicator;
     private (TMP_FontAsset Font, Material Material, Color Color, FontStyles Style, float Size, Vector3 Scale)? _lastStyle;
 
     /// <summary>False when the game build no longer exposes the throttle label with the expected type; the plugin then runs without a HUD indicator.</summary>
     public bool IsAvailable =>
         ThrottleLabelField is not null && ThrottleLabelField.FieldType == typeof(TextMeshProUGUI);
 
-    /// <summary>Reads the local gauge once per aircraft so custom percentages use the same linear region the cockpit displays.</summary>
-    public void SyncThrottleDisplayRange()
+    /// <summary>Syncs the gauge dry display range and renders the detent label for this frame.</summary>
+    public void Update()
     {
-        var aircraft = RuntimeController.LocalAircraft;
+        var hud = SceneSingleton<FlightHud>.i;
+        SyncThrottleDisplayRange(hud);
+
+        var indicator = runtime.Indicator;
+        if (!IsAvailable || !indicator.Visible)
+        {
+            SetVisible(false);
+            return;
+        }
+
+        if (hud == null || !EnsureLabel(hud))
+        {
+            Reset();
+            return;
+        }
+
+        if (indicator != _lastIndicator)
+        {
+            _indicatorLabel!.text = indicator.ToString();
+            _lastIndicator = indicator;
+        }
+
+        UpdateStyleAndPosition();
+        SetVisible(_sourceLabel!.enabled && _sourceLabel.gameObject.activeInHierarchy);
+    }
+
+    private void SyncThrottleDisplayRange(FlightHud? hud)
+    {
+        var aircraft = runtime.LocalAircraft;
         if (ReferenceEquals(aircraft, null))
         {
             _displayAircraft = null;
@@ -45,78 +72,43 @@ internal sealed class DetentHudIndicator
             return;
         }
 
-        var hud = SceneSingleton<FlightHud>.i;
-        if (!IsAlive(hud))
+        if (hud == null)
         {
-            RuntimeController.ClearCustomThrottleDisplayRange(aircraft!);
+            runtime.SetCustomThrottleDisplayRange(aircraft, null);
             return;
         }
 
-        var cachedPair = ReferenceEquals(_displayAircraft, aircraft) && IsAlive(_displayGauge);
-        if (cachedPair && RuntimeController.HasCustomThrottleDisplayRange(aircraft!))
-        {
-            return;
-        }
-        if (cachedPair && Time.unscaledTime < _nextDisplayRangeProbeTime)
+        var cachedPair = ReferenceEquals(_displayAircraft, aircraft) && _displayGauge != null;
+        if (cachedPair && (runtime.HasCustomThrottleDisplayRange(aircraft) || Time.unscaledTime < _nextDisplayRangeProbeTime))
         {
             return;
         }
 
-        var gauge = hud!.GetComponentInChildren<ThrottleGauge>(true);
-        if (!IsAlive(gauge))
+        var gauge = hud.GetComponentInChildren<ThrottleGauge>(true);
+        if (gauge == null)
         {
             _nextDisplayRangeProbeTime = Time.unscaledTime + DisplayRangeRetrySeconds;
-            RuntimeController.ClearCustomThrottleDisplayRange(aircraft!);
+            runtime.SetCustomThrottleDisplayRange(aircraft, null);
             return;
         }
 
         _displayAircraft = aircraft;
         _displayGauge = gauge;
-        if (ThrottleGaugeData.TryGetDryDisplayRange(gauge!, out var start, out var end))
+        if (ThrottleGaugeData.TryGetDryDisplayRange(gauge, out var start, out var end))
         {
             _nextDisplayRangeProbeTime = 0f;
-            RuntimeController.SetCustomThrottleDisplayRange(aircraft!, start, end);
+            runtime.SetCustomThrottleDisplayRange(aircraft, (start, end));
             return;
         }
 
         _nextDisplayRangeProbeTime = Time.unscaledTime + DisplayRangeRetrySeconds;
-        RuntimeController.ClearCustomThrottleDisplayRange(aircraft!);
-    }
-
-    /// <summary>
-    /// Called every frame. Text is rewritten only when the displayed line actually changes, and the clone
-    /// mirrors the source label's visibility so the indicator disappears with the rest of the HUD.
-    /// </summary>
-    public void Render(in DetentIndicatorSnapshot snapshot)
-    {
-        if (!IsAvailable || !snapshot.Visible)
-        {
-            SetVisible(false);
-            return;
-        }
-
-        var hud = SceneSingleton<FlightHud>.i;
-        if (!IsAlive(hud) || !EnsureLabel(hud!))
-        {
-            Reset();
-            return;
-        }
-
-        var text = DetentIndicatorText.FromSnapshot(snapshot);
-        if (text != _lastText)
-        {
-            _indicatorLabel!.text = text.ToString();
-            _lastText = text;
-        }
-
-        UpdateStyleAndPosition();
-        SetVisible(_sourceLabel!.enabled && _sourceLabel.gameObject.activeInHierarchy);
+        runtime.SetCustomThrottleDisplayRange(aircraft, null);
     }
 
     /// <summary>Destroys the clone and forgets every cached reference, leaving the HUD exactly as vanilla left it.</summary>
     public void Reset()
     {
-        if (IsAlive(_indicatorObject))
+        if (_indicatorObject != null)
         {
             UnityEngine.Object.Destroy(_indicatorObject);
         }
@@ -129,33 +121,28 @@ internal sealed class DetentHudIndicator
         _sourceLabel = null;
         _indicatorObject = null;
         _indicatorLabel = null;
-        _lastText = default;
+        _lastIndicator = default;
         _lastStyle = null;
     }
 
     /// <summary>Rebuilds the clone whenever any cached HUD object has been destroyed or replaced; false means the HUD is not ready and nothing should be drawn.</summary>
     private bool EnsureLabel(FlightHud hud)
     {
-        if (ReferenceEquals(_hud, hud) && IsAlive(_hudCenter) && IsAlive(_sourceLabel) &&
-            IsAlive(_indicatorObject) && IsAlive(_indicatorLabel))
+        if (ReferenceEquals(_hud, hud) && _hudCenter != null && _sourceLabel != null &&
+            _indicatorObject != null && _indicatorLabel != null)
         {
             return true;
         }
 
         var gauge = hud.GetComponentInChildren<ThrottleGauge>(true);
-        if (!IsAlive(gauge))
-        {
-            return false;
-        }
-
-        var source = ThrottleLabelField?.GetValue(gauge) as TextMeshProUGUI;
-        if (!IsAlive(source))
+        if (gauge == null ||
+            ThrottleLabelField?.GetValue(gauge) is not TextMeshProUGUI source || source == null)
         {
             return false;
         }
 
         var hudCenter = hud.GetHUDCenter();
-        if (!IsAlive(hudCenter))
+        if (hudCenter == null)
         {
             return false;
         }
@@ -164,16 +151,16 @@ internal sealed class DetentHudIndicator
         _hud = hud;
         _hudCenter = hudCenter;
         _sourceLabel = source;
-        _indicatorObject = UnityEngine.Object.Instantiate(source!.gameObject, hudCenter);
+        _indicatorObject = UnityEngine.Object.Instantiate(source.gameObject, hudCenter);
         _indicatorObject.name = "NuclearOptionDetents_HudIndicator";
         _indicatorLabel = _indicatorObject.GetComponent<TextMeshProUGUI>();
-        if (!IsAlive(_indicatorLabel))
+        if (_indicatorLabel == null)
         {
             Reset();
             return false;
         }
 
-        _indicatorLabel!.raycastTarget = false;
+        _indicatorLabel.raycastTarget = false;
         _indicatorLabel.enabled = true;
         _indicatorLabel.richText = false;
         _indicatorLabel.enableAutoSizing = false;
@@ -195,7 +182,6 @@ internal sealed class DetentHudIndicator
     {
         var source = _sourceLabel!;
         var label = _indicatorLabel!;
-        var hudCenter = _hudCenter!;
 
         var font = source.font;
         var material = source.fontSharedMaterial;
@@ -215,9 +201,8 @@ internal sealed class DetentHudIndicator
             _lastStyle = (font, material, color, fontStyle, fontSize, sourceScale);
         }
 
-        var sourcePosition = hudCenter.InverseTransformPoint(source.transform.position);
-        var labelPosition = sourcePosition +
-                            new Vector3(0f, -Mathf.Max(22f, source.fontSize * 0.65f), 0f);
+        var sourcePosition = _hudCenter!.InverseTransformPoint(source.transform.position);
+        var labelPosition = sourcePosition + new Vector3(0f, -Mathf.Max(22f, source.fontSize * 0.65f), 0f);
         if (label.transform.localPosition != labelPosition)
         {
             label.transform.localPosition = labelPosition;
@@ -226,14 +211,9 @@ internal sealed class DetentHudIndicator
 
     private void SetVisible(bool visible)
     {
-        if (IsAlive(_indicatorObject) && _indicatorObject!.activeSelf != visible)
+        if (_indicatorObject != null && _indicatorObject.activeSelf != visible)
         {
             _indicatorObject.SetActive(visible);
         }
     }
-
-    /// <summary>Guards against Unity's destroyed-object sentinel, which is non-null to the CLR but compares equal to null.</summary>
-    private static bool IsAlive(UnityEngine.Object? value) =>
-        !ReferenceEquals(value, null) && value != null;
-
 }

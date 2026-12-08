@@ -148,13 +148,12 @@ internal sealed class ModConfig
 
     private static void DrawRuntimeStatus(ConfigEntryBase _)
     {
-        var readiness = RuntimeController.BestEffortReadiness;
-        var aircraft = string.IsNullOrWhiteSpace(RuntimeController.CurrentAircraftId)
-            ? RuntimeController.CurrentAircraftDisplayName
-            : $"{RuntimeController.CurrentAircraftDisplayName} ({RuntimeController.CurrentAircraftId})";
-        GUILayout.Label(
-            $"{aircraft} | {readiness}",
-            GUILayout.ExpandWidth(true));
+        var runtime = RuntimeController.Current;
+        var readiness = runtime?.BestEffortReadiness ?? "WAITING - Mod is starting";
+        var id = runtime?.CurrentAircraftId ?? string.Empty;
+        var name = runtime?.CurrentAircraftDisplayName ?? "No aircraft";
+        var aircraft = string.IsNullOrWhiteSpace(id) ? name : $"{name} ({id})";
+        GUILayout.Label($"{aircraft} | {readiness}", GUILayout.ExpandWidth(true));
     }
 
     public void RegisterDetectedAircraft(string id, string displayName) =>

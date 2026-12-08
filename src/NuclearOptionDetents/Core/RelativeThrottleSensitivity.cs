@@ -12,11 +12,6 @@ public static class RelativeThrottleSensitivity
     // Slack for the float accumulator round-tripping through double arithmetic.
     private const double ObservationTolerance = 0.0001;
 
-    /// <summary>
-    /// True only for the local pilot's relative-throttle input on an aircraft with a live detent,
-    /// with controls active, no axis modifier, no foreign integrator, and a previous frame to step from.
-    /// Aircraft without a detent stay vanilla so this mod does not become a global sensitivity mod.
-    /// </summary>
     public static bool ShouldApply(
         bool enabled,
         bool relativeThrottleMode,
@@ -29,12 +24,6 @@ public static class RelativeThrottleSensitivity
         enabled && relativeThrottleMode && detentedAircraft && controlsEnabled &&
         !paused && !axisModifierHeld && !externalIntegratorActive && hasPreviousValue;
 
-    /// <summary>
-    /// Returns the observed accumulator unchanged unless every input is finite, the axis is outside the
-    /// vanilla deadzone, and the observed value matches the step vanilla should have taken. That match is
-    /// the safety check: if another mod or a game update moved the accumulator differently, the frame is
-    /// left alone instead of fighting over it.
-    /// </summary>
     public static double Apply(
         double previousSimulatedThrottle,
         double observedSimulatedThrottle,
@@ -44,33 +33,22 @@ public static class RelativeThrottleSensitivity
         bool enabled)
     {
         if (!enabled || multiplier == 1 ||
-            double.IsNaN(previousSimulatedThrottle) || double.IsInfinity(previousSimulatedThrottle) ||
-            double.IsNaN(observedSimulatedThrottle) || double.IsInfinity(observedSimulatedThrottle) ||
-            double.IsNaN(rawThrottle) || double.IsInfinity(rawThrottle) ||
-            double.IsNaN(deltaTime) || double.IsInfinity(deltaTime) || deltaTime <= 0 ||
-            double.IsNaN(multiplier) || double.IsInfinity(multiplier) || multiplier <= 0)
+            !double.IsFinite(previousSimulatedThrottle) || !double.IsFinite(observedSimulatedThrottle) ||
+            !double.IsFinite(rawThrottle) || !double.IsFinite(deltaTime) || deltaTime <= 0 ||
+            !double.IsFinite(multiplier) || multiplier <= 0 ||
+            Math.Abs(rawThrottle) <= ThrottleCommands.VanillaInputDeadzone)
         {
             return observedSimulatedThrottle;
         }
 
-        if (Math.Abs(rawThrottle) <= ThrottleCommands.VanillaInputDeadzone)
-        {
-            return observedSimulatedThrottle;
-        }
-
-        var target = Math.Sign(rawThrottle);
-        var expectedVanillaStep = ClampStep(target - previousSimulatedThrottle, deltaTime);
-        var expectedObserved = previousSimulatedThrottle + expectedVanillaStep;
+        var delta = Math.Sign(rawThrottle) - previousSimulatedThrottle;
+        var expectedObserved = previousSimulatedThrottle + Math.Clamp(delta, -deltaTime, deltaTime);
         if (Math.Abs(observedSimulatedThrottle - expectedObserved) > ObservationTolerance)
         {
             return observedSimulatedThrottle;
         }
 
-        var scaledStep = ClampStep(target - previousSimulatedThrottle, deltaTime * multiplier);
-        var scaled = previousSimulatedThrottle + scaledStep;
-        return SimulatedThrottleMapping.ClampSimulated(scaled);
+        var step = deltaTime * multiplier;
+        return SimulatedThrottleMapping.ClampSimulated(previousSimulatedThrottle + Math.Clamp(delta, -step, step));
     }
-
-    private static double ClampStep(double value, double maximumMagnitude) =>
-        Math.Max(-maximumMagnitude, Math.Min(maximumMagnitude, value));
 }

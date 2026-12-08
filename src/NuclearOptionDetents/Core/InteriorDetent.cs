@@ -51,7 +51,7 @@ internal sealed class InteriorDetentRuntime
         _unlocked = new bool[displayedFractions.Count];
         for (var index = 0; index < displayedFractions.Count; index++)
         {
-            var fraction = Math.Max(0, Math.Min(1, displayedFractions[index]));
+            var fraction = Math.Clamp(displayedFractions[index], 0, 1);
             _stops[index] = (displayStart + (displayEnd - displayStart) * fraction, fraction * 100);
         }
     }
@@ -95,7 +95,7 @@ internal sealed class InteriorDetentRuntime
                 _preserveApproachSide = input.Command == ThrottleCommand.Neutral;
                 _lastThrottle = _preserveApproachSide
                     ? SimulatedThrottleMapping.ClampPublic(_stops[_activeIndex].Boundary -
-                        Direction(_activeCommand) * (_crossingEpsilon + ThrottleBoundaryHold.InwardOffset))
+                        Direction(_activeCommand) * (_crossingEpsilon + DetentRuntime.InwardOffset))
                     : requested;
                 _activeIndex = -1;
                 return PassThrough(input, requested);
@@ -191,11 +191,11 @@ internal sealed class InteriorDetentRuntime
     /// </summary>
     private InteriorDetentSnapshot Park(SimulatedThrottleRange range)
     {
-        const double offset = ThrottleBoundaryHold.InwardOffset;
+        const double offset = DetentRuntime.InwardOffset;
         var (boundary, percent) = _stops[_activeIndex];
         var approach = boundary - Direction(_activeCommand) * offset;
         var parked = SimulatedThrottleMapping.ClampPublic(
-            Math.Max(_displayStart + offset, Math.Min(_displayEnd - offset, approach)));
+            Math.Clamp(approach, _displayStart + offset, _displayEnd - offset));
         _lastThrottle = parked;
         return new(true, EndpointDetentState.Holding, _elapsedSeconds, percent,
             parked, SimulatedThrottleMapping.ToSimulated(parked, range));

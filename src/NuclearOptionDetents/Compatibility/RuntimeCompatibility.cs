@@ -1,10 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using NuclearOptionDetents.Core;
 using Rewired;
+using UnityEngine;
 
 namespace NuclearOptionDetents.Compatibility;
 
@@ -22,14 +20,27 @@ internal static class RuntimeCompatibility
         Func<Aircraft, bool> IsLocalAircraft);
 
     public static ThrottleFields? Throttle { get; private set; }
-    public static AccessTools.FieldRef<Airbrake, Aircraft>? AirbrakeSerializedAircraft { get; private set; }
-    public static AccessTools.FieldRef<Airbrake, Aircraft>? AirbrakeAttachedAircraft { get; private set; }
-    public static AccessTools.FieldRef<ControlSurface, Aircraft>? ControlSurfaceAircraft { get; private set; }
-    public static AccessTools.FieldRef<ControlSurface, float>? ControlSurfaceMaxSplit { get; private set; }
-    public static AccessTools.FieldRef<JetNozzle, Aircraft>? JetNozzleAircraft { get; private set; }
+    public static FieldInfo? JetNozzleAfterburners => _afterburnerFields?.Array;
+    public static bool PartFieldsResolved =>
+        _airbrakeSerializedAircraft is not null &&
+        _airbrakeAttachedAircraft is not null &&
+        _controlSurfaceAircraft is not null &&
+        _controlSurfaceMaxSplit is not null &&
+        _jetNozzleAircraft is not null &&
+        _afterburnerFields is not null;
+
+    private static AccessTools.FieldRef<Airbrake, Aircraft>? _airbrakeSerializedAircraft;
+    private static AccessTools.FieldRef<Airbrake, Aircraft>? _airbrakeAttachedAircraft;
+    private static AccessTools.FieldRef<ControlSurface, Aircraft>? _controlSurfaceAircraft;
+    private static AccessTools.FieldRef<ControlSurface, float>? _controlSurfaceMaxSplit;
+    private static AccessTools.FieldRef<JetNozzle, Aircraft>? _jetNozzleAircraft;
     private static (FieldInfo Array, FieldInfo Start, FieldInfo End)? _afterburnerFields;
     private static FieldInfo? _aircraftDefinition;
     private static (FieldInfo Id, FieldInfo Name)? _definitionIdentity;
+
+    // Aircraft inherits UnityEngine.Object via Mirage.NetworkBehaviour, which is not a compile reference.
+    public static bool IsAlive(object? value) =>
+        value is UnityEngine.Object unityObject ? unityObject != null : value is not null;
 
     public static void ResolveThrottleObserverFields()
     {
@@ -75,12 +86,8 @@ internal static class RuntimeCompatibility
     {
         id = string.Empty;
         displayName = string.Empty;
-        if (_aircraftDefinition?.GetValue(aircraft) is not UnitDefinition definition)
-        {
-            return false;
-        }
-
-        return TryGetDefinitionIdentity(definition, out id, out displayName);
+        return _aircraftDefinition?.GetValue(aircraft) is UnitDefinition definition &&
+               TryGetDefinitionIdentity(definition, out id, out displayName);
     }
 
     public static bool TryGetDefinitionIdentity(UnitDefinition definition, out string id, out string displayName)
@@ -97,21 +104,17 @@ internal static class RuntimeCompatibility
         return !string.IsNullOrEmpty(id);
     }
 
-    public static void ResolveAirbrakeFields()
-    {
-        (AirbrakeSerializedAircraft, AirbrakeAttachedAircraft) =
+    public static void ResolveAirbrakeFields() =>
+        (_airbrakeSerializedAircraft, _airbrakeAttachedAircraft) =
             (DeclaredRef<Airbrake, Aircraft>("aircraft"), DeclaredRef<Airbrake, Aircraft>("attachedAircraft"));
-    }
 
-    public static void ResolveSplitAirbrakeFields()
-    {
-        (ControlSurfaceAircraft, ControlSurfaceMaxSplit) =
+    public static void ResolveSplitAirbrakeFields() =>
+        (_controlSurfaceAircraft, _controlSurfaceMaxSplit) =
             (DeclaredRef<ControlSurface, Aircraft>("aircraft"), DeclaredRef<ControlSurface, float>("maxSplit"));
-    }
 
     public static void ResolveJetNozzleFields()
     {
-        JetNozzleAircraft = DeclaredRef<JetNozzle, Aircraft>("aircraft");
+        _jetNozzleAircraft = DeclaredRef<JetNozzle, Aircraft>("aircraft");
         var array = AccessTools.DeclaredField(typeof(JetNozzle), "afterburners") ??
                     throw new MissingFieldException(typeof(JetNozzle).FullName, "afterburners");
         var afterburnerType = array.FieldType.GetElementType() ??
@@ -120,6 +123,28 @@ internal static class RuntimeCompatibility
             RequireField(afterburnerType, "throttleStart", typeof(float), declared: true),
             RequireField(afterburnerType, "throttleEnd", typeof(float), declared: true));
     }
+
+    public static Airbrake[]? FindOwnedAirbrakes(Aircraft aircraft) =>
+        _airbrakeSerializedAircraft is { } serialized && _airbrakeAttachedAircraft is { } attached
+            ? Resources.FindObjectsOfTypeAll<Airbrake>()
+                .Where(brake => brake != null &&
+                                (ReferenceEquals(serialized(brake), aircraft) || ReferenceEquals(attached(brake), aircraft)))
+                .ToArray()
+            : null;
+
+    public static ControlSurface[]? FindOwnedSplitSurfaces(Aircraft aircraft) =>
+        _controlSurfaceAircraft is { } owner && _controlSurfaceMaxSplit is { } maxSplit
+            ? Resources.FindObjectsOfTypeAll<ControlSurface>()
+                .Where(surface => surface != null && ReferenceEquals(owner(surface), aircraft) && maxSplit(surface) > 0f)
+                .ToArray()
+            : null;
+
+    public static JetNozzle[]? FindOwnedNozzles(Aircraft aircraft) =>
+        _jetNozzleAircraft is { } owner
+            ? Resources.FindObjectsOfTypeAll<JetNozzle>()
+                .Where(nozzle => nozzle != null && ReferenceEquals(owner(nozzle), aircraft))
+                .ToArray()
+            : null;
 
     public static IReadOnlyList<AfterburnerRangeSample>? ReadAfterburnerRanges(JetNozzle nozzle)
     {
@@ -141,12 +166,16 @@ internal static class RuntimeCompatibility
         return ranges;
     }
 
-    public static string FormatMethod(MethodBase method)
+    public static FieldInfo RequireField(Type type, string name, Type expectedType, bool declared = false)
     {
-        var parameters = string.Join(", ", method.GetParameters().Select(parameter =>
-            $"{parameter.ParameterType.FullName} {parameter.Name}"));
-        var returnType = method is MethodInfo methodInfo ? methodInfo.ReturnType.FullName : "System.Void";
-        return $"{returnType} {method.DeclaringType?.FullName}::{method.Name}({parameters})";
+        var field = (declared ? AccessTools.DeclaredField(type, name) : AccessTools.Field(type, name)) ??
+            throw new MissingFieldException(type.FullName, name);
+        if (field.FieldType != expectedType)
+        {
+            throw new InvalidOperationException(
+                $"Field {field.DeclaringType?.FullName}.{field.Name} is {field.FieldType.FullName}; expected {expectedType.FullName}.");
+        }
+        return field;
     }
 
     private static AccessTools.FieldRef<T, TField> DeclaredRef<T, TField>(string name) =>
@@ -161,17 +190,4 @@ internal static class RuntimeCompatibility
                 $"Field {field.DeclaringType?.FullName}.{field.Name} has the wrong static/instance shape.");
         }
     }
-
-    private static FieldInfo RequireField(Type type, string name, Type expectedType, bool declared = false)
-    {
-        var field = (declared ? AccessTools.DeclaredField(type, name) : AccessTools.Field(type, name)) ??
-            throw new MissingFieldException(type.FullName, name);
-        if (field.FieldType != expectedType)
-        {
-            throw new InvalidOperationException(
-                $"Field {field.DeclaringType?.FullName}.{field.Name} is {field.FieldType.FullName}; expected {expectedType.FullName}.");
-        }
-        return field;
-    }
-
 }

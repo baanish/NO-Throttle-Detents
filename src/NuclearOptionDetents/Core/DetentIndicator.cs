@@ -3,142 +3,41 @@ using System.Globalization;
 
 namespace NuclearOptionDetents.Core;
 
-/// <summary>One boundary's HUD row: whether to draw it, its lock state, and release-hold progress in 0..1.</summary>
-public readonly struct DetentIndicatorLine
+/// <summary>HUD detent text derived from runtime state; value equality avoids per-frame string allocations.</summary>
+public readonly record struct DetentIndicator(
+    string? Endpoint = null,
+    double? DryPercent = null,
+    int? HoldPercent = null)
 {
-    internal DetentIndicatorLine(
-        bool visible,
-        EndpointDetentState state,
-        double progress,
-        double boundaryPercent = 0)
-    {
-        Visible = visible;
-        State = state;
-        Progress = progress;
-        BoundaryPercent = boundaryPercent;
-    }
+    public bool Visible => Endpoint is not null || DryPercent.HasValue;
 
-    public bool Visible { get; }
-    public EndpointDetentState State { get; }
-    public double Progress { get; }
-    public double BoundaryPercent { get; }
-}
-
-/// <summary>What the HUD should show this frame for endpoint or custom detents.</summary>
-public readonly struct DetentIndicatorSnapshot
-{
-    internal DetentIndicatorSnapshot(
-        DetentIndicatorLine idle,
-        DetentIndicatorLine afterburner,
-        DetentIndicatorLine interior = default)
-    {
-        Idle = idle;
-        Afterburner = afterburner;
-        Interior = interior;
-    }
-
-    public DetentIndicatorLine Idle { get; }
-    public DetentIndicatorLine Afterburner { get; }
-    public DetentIndicatorLine Interior { get; }
-    public bool Visible => Idle.Visible || Afterburner.Visible || Interior.Visible;
-
-    public static DetentIndicatorSnapshot Hidden => new(default, default);
-}
-
-/// <summary>Derives HUD visibility from runtime state only; it touches no Unity object, so it stays testable off-engine.</summary>
-public static class DetentIndicatorPolicy
-{
-    /// <summary>
-    /// Shows a boundary only while the throttle is parked against it and the detent is still locked.
-    /// Anything that makes this frame vanilla (indicator off, bypassed runtime, no boundary hold)
-    /// hides both rows, so the HUD never claims a detent the runtime is not applying.
-    /// </summary>
-    public static DetentIndicatorSnapshot Evaluate(
+    public static DetentIndicator FromEndpoint(
         in DetentRuntimeSnapshot runtime,
-        double throttle,
-        double idleBoundary,
-        double afterburnerBoundary,
-        double endpointEpsilon,
         double idleHoldMilliseconds,
         double afterburnerHoldMilliseconds,
         bool enabled,
-        bool boundaryHeld,
-        bool idleApplies,
-        bool afterburnerApplies,
         bool idleHoldReleases = true,
         bool afterburnerHoldReleases = true)
     {
-        if (!enabled || !boundaryHeld || runtime.IsBypassed)
+        if (!enabled || runtime.IsBypassed || !runtime.IsHeld)
         {
-            return DetentIndicatorSnapshot.Hidden;
+            return default;
         }
 
-        var epsilon = Math.Max(0, endpointEpsilon);
-        var idleVisible = idleApplies &&
-                          runtime.IdleState != EndpointDetentState.Unlocked &&
-                          throttle <= idleBoundary + epsilon;
-        var afterburnerVisible = afterburnerApplies &&
-                                 runtime.AfterburnerState != EndpointDetentState.Unlocked &&
-                                 throttle >= afterburnerBoundary - epsilon;
-        return new DetentIndicatorSnapshot(
-            new DetentIndicatorLine(
-                idleVisible,
-                idleHoldReleases ? runtime.IdleState : EndpointDetentState.Locked,
-                Progress(runtime.IdleElapsedSeconds, idleHoldMilliseconds)),
-            new DetentIndicatorLine(
-                afterburnerVisible,
-                afterburnerHoldReleases ? runtime.AfterburnerState : EndpointDetentState.Locked,
-                Progress(runtime.AfterburnerElapsedSeconds, afterburnerHoldMilliseconds)));
+        return runtime.IdleHeld
+            ? Create("IDLE", null, idleHoldReleases ? runtime.IdleState : EndpointDetentState.Locked,
+                runtime.IdleElapsedSeconds, idleHoldMilliseconds)
+            : Create("AB", null, afterburnerHoldReleases ? runtime.AfterburnerState : EndpointDetentState.Locked,
+                runtime.AfterburnerElapsedSeconds, afterburnerHoldMilliseconds);
     }
 
-    internal static DetentIndicatorSnapshot EvaluateInterior(
+    internal static DetentIndicator FromInterior(
         in InteriorDetentSnapshot runtime,
         double holdMilliseconds,
-        bool enabled)
-    {
-        if (!enabled || !runtime.IsHeld)
-        {
-            return DetentIndicatorSnapshot.Hidden;
-        }
-
-        return new DetentIndicatorSnapshot(
-            default,
-            default,
-            new DetentIndicatorLine(
-                visible: true,
-                runtime.State,
-                Progress(runtime.ElapsedHoldSeconds, holdMilliseconds),
-                runtime.DryPercent));
-    }
-
-    /// <summary>Elapsed fraction of the configured release hold; a zero-length hold reports no progress rather than a full bar.</summary>
-    private static double Progress(double elapsedSeconds, double holdMilliseconds)
-    {
-        var durationSeconds = Math.Max(0, holdMilliseconds) / 1000.0;
-        if (durationSeconds <= 0)
-        {
-            return 0;
-        }
-
-        return Math.Max(0, Math.Min(1, elapsedSeconds / durationSeconds));
-    }
-}
-
-internal readonly record struct DetentIndicatorText(string? Endpoint, double? DryPercent, int? HoldPercent)
-{
-    public static DetentIndicatorText FromSnapshot(in DetentIndicatorSnapshot snapshot)
-    {
-        if (snapshot.Idle.Visible)
-        {
-            return FromLine(snapshot.Idle, "IDLE");
-        }
-        if (snapshot.Afterburner.Visible)
-        {
-            return FromLine(snapshot.Afterburner, "AB");
-        }
-
-        return snapshot.Interior.Visible ? FromLine(snapshot.Interior, null) : default;
-    }
+        bool enabled) =>
+        enabled && runtime.IsHeld
+            ? Create(null, runtime.DryPercent, runtime.State, runtime.ElapsedHoldSeconds, holdMilliseconds)
+            : default;
 
     public override string ToString()
     {
@@ -146,9 +45,21 @@ internal readonly record struct DetentIndicatorText(string? Endpoint, double? Dr
         return boundary is null ? string.Empty : HoldPercent is { } hold ? $"{boundary} HOLD {hold}%" : $"{boundary} LOCK";
     }
 
-    private static DetentIndicatorText FromLine(in DetentIndicatorLine line, string? endpoint) =>
-        new(endpoint, endpoint is null ? line.BoundaryPercent : null,
-            line.State == EndpointDetentState.Holding
-                ? (int)Math.Round(Math.Max(0, Math.Min(1, line.Progress)) * 100, MidpointRounding.AwayFromZero)
-                : null);
+    private static DetentIndicator Create(
+        string? endpoint,
+        double? dryPercent,
+        EndpointDetentState state,
+        double elapsedSeconds,
+        double holdMilliseconds)
+    {
+        int? holdPercent = null;
+        if (state == EndpointDetentState.Holding)
+        {
+            var durationSeconds = Math.Max(0, holdMilliseconds) / 1000.0;
+            var progress = durationSeconds <= 0 ? 0 : Math.Clamp(elapsedSeconds / durationSeconds, 0, 1);
+            holdPercent = (int)Math.Round(progress * 100, MidpointRounding.AwayFromZero);
+        }
+
+        return new(endpoint, dryPercent, holdPercent);
+    }
 }

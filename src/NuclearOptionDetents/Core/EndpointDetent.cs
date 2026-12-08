@@ -32,14 +32,10 @@ public readonly record struct EndpointDetentInput(
 public sealed class EndpointDetent
 {
     private readonly DetentDirection _direction;
-    private double _boundary;
-    private double _endpointEpsilon;
-    private double _resetHysteresis;
     private double _holdDurationSeconds;
     private double _doubleTapWindowSeconds;
     private bool _holdReleases;
     private double _tapReleaseTime = double.NaN;
-    private EndpointDetentState _state = EndpointDetentState.Locked;
     private double _elapsedSeconds;
     private double _lastSimulationTime;
     private bool _wasDisabled;
@@ -47,47 +43,25 @@ public sealed class EndpointDetent
     public EndpointDetent(
         DetentDirection direction,
         double holdDurationSeconds,
-        double endpointEpsilon = 0.001,
-        double resetHysteresis = 0.02)
-        : this(
-            direction,
-            holdDurationSeconds,
-            direction == DetentDirection.Lower ? 0 : 1,
-            endpointEpsilon,
-            resetHysteresis)
-    {
-    }
-
-    public EndpointDetent(
-        DetentDirection direction,
-        double holdDurationSeconds,
         double boundary,
-        double endpointEpsilon,
-        double resetHysteresis,
+        double endpointEpsilon = 0.001,
+        double resetHysteresis = 0.02,
         double doubleTapWindowSeconds = 0,
         bool holdReleases = true)
     {
-        ValidateBoundary(boundary);
         _direction = direction;
-        _boundary = boundary;
+        Boundary = boundary;
         Reconfigure(holdDurationSeconds, endpointEpsilon, resetHysteresis, doubleTapWindowSeconds, holdReleases);
     }
 
-    public double Boundary => _boundary;
-    public double EndpointEpsilon => _endpointEpsilon;
-    public double ResetHysteresis => _resetHysteresis;
-    public EndpointDetentState State => _state;
-    public bool IsLocked => _state == EndpointDetentState.Locked;
-    public bool IsHolding => _state == EndpointDetentState.Holding;
-    public bool IsUnlocked => _state == EndpointDetentState.Unlocked;
-    public double ElapsedHoldSeconds => _state == EndpointDetentState.Holding ? _elapsedSeconds : 0;
-
-    /// <summary>Changes the endpoint boundary without discarding either detent's state.</summary>
-    public void RetargetBoundary(double boundary)
-    {
-        ValidateBoundary(boundary);
-        _boundary = boundary;
-    }
+    public double Boundary { get; }
+    public double EndpointEpsilon { get; private set; }
+    public double ResetHysteresis { get; private set; }
+    public EndpointDetentState State { get; private set; } = EndpointDetentState.Locked;
+    public bool IsLocked => State == EndpointDetentState.Locked;
+    public bool IsHolding => State == EndpointDetentState.Holding;
+    public bool IsUnlocked => State == EndpointDetentState.Unlocked;
+    public double ElapsedHoldSeconds => State == EndpointDetentState.Holding ? _elapsedSeconds : 0;
 
     /// <summary>Updates live timing settings without changing the endpoint state.</summary>
     public void Reconfigure(
@@ -97,19 +71,11 @@ public sealed class EndpointDetent
         double doubleTapWindowSeconds = 0,
         bool holdReleases = true)
     {
-        ValidateConfiguration(endpointEpsilon, resetHysteresis);
         _holdDurationSeconds = Math.Max(0, holdDurationSeconds);
         _doubleTapWindowSeconds = Math.Max(0, doubleTapWindowSeconds);
         _holdReleases = holdReleases;
-        _endpointEpsilon = endpointEpsilon;
-        _resetHysteresis = resetHysteresis;
-    }
-
-    public bool IsAtEndpoint(double throttle)
-    {
-        return _direction == DetentDirection.Lower
-            ? throttle <= _boundary + _endpointEpsilon
-            : throttle >= _boundary - _endpointEpsilon;
+        EndpointEpsilon = Math.Max(0, endpointEpsilon);
+        ResetHysteresis = Math.Max(EndpointEpsilon, resetHysteresis);
     }
 
     /// <summary>Advance the state machine by one simulation observation.</summary>
@@ -118,10 +84,10 @@ public sealed class EndpointDetent
         if (!input.Enabled)
         {
             // Disabled detents are deliberately transparent to vanilla behavior.
-            _state = EndpointDetentState.Unlocked;
+            State = EndpointDetentState.Unlocked;
             _elapsedSeconds = 0;
             _wasDisabled = true;
-            return _state;
+            return State;
         }
 
         if (_wasDisabled)
@@ -130,13 +96,13 @@ public sealed class EndpointDetent
             Reset();
         }
 
-        bool atEndpoint = IsAtEndpoint(input.Throttle);
-        bool movedAway = _direction == DetentDirection.Lower
-            ? input.Throttle > _boundary + _resetHysteresis
-            : input.Throttle < _boundary - _resetHysteresis;
-        bool oppositeCommand = ThrottleCommands.IsOppositeDirection(input.Command, _direction);
+        var lower = _direction == DetentDirection.Lower;
+        var atEndpoint = lower ? input.Throttle <= Boundary + EndpointEpsilon : input.Throttle >= Boundary - EndpointEpsilon;
+        var movedAway = lower ? input.Throttle > Boundary + ResetHysteresis : input.Throttle < Boundary - ResetHysteresis;
+        var outward = lower ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
+        var inward = lower ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
 
-        if (_state == EndpointDetentState.Unlocked)
+        if (State == EndpointDetentState.Unlocked)
         {
             // Crossing back inward is always free. Relock only after the value itself
             // has cleared the boundary hysteresis, not merely on the first reverse input.
@@ -145,53 +111,50 @@ public sealed class EndpointDetent
                 Reset();
             }
 
-            return _state;
+            return State;
         }
 
-        if (movedAway || oppositeCommand || !atEndpoint || !input.ControlsEnabled || input.Paused || input.CancelHold)
+        if (movedAway || input.Command == inward || !atEndpoint || !input.ControlsEnabled || input.Paused || input.CancelHold)
         {
             Reset();
-            return _state;
+            return State;
         }
 
-        if (!ThrottleCommands.IsDirection(input.Command, _direction))
+        if (input.Command != outward)
         {
             // Releasing a press shorter than the hold time at the stop is the first tap of a double tap.
-            var tapReleaseTime = _state != EndpointDetentState.Holding ? _tapReleaseTime
+            var tapReleaseTime = State != EndpointDetentState.Holding ? _tapReleaseTime
                 : _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime
                 : double.NaN;
             Reset();
             _tapReleaseTime = tapReleaseTime;
-            return _state;
+            return State;
         }
 
-        if (_state == EndpointDetentState.Locked)
+        if (State == EndpointDetentState.Locked)
         {
             // The window runs from the first tap's release to the second press, so it does not depend on
             // how long the first tap was held.
-            double sinceTapRelease = input.SimulationTime - _tapReleaseTime;
-            bool doubleTap = _doubleTapWindowSeconds > 0 &&
-                             sinceTapRelease >= 0 &&
-                             sinceTapRelease <= _doubleTapWindowSeconds + 1e-12;
+            var sinceTapRelease = input.SimulationTime - _tapReleaseTime;
+            var doubleTap = _doubleTapWindowSeconds > 0 &&
+                            sinceTapRelease >= 0 &&
+                            sinceTapRelease <= _doubleTapWindowSeconds + 1e-12;
             _tapReleaseTime = double.NaN;
             if (doubleTap)
             {
-                _state = EndpointDetentState.Unlocked;
+                State = EndpointDetentState.Unlocked;
                 _elapsedSeconds = 0;
-                return _state;
+                return State;
             }
 
-            _state = EndpointDetentState.Holding;
+            State = EndpointDetentState.Holding;
             _elapsedSeconds = 0;
         }
         else
         {
-            double delta = input.SimulationTime - _lastSimulationTime;
+            var delta = input.SimulationTime - _lastSimulationTime;
             if (delta > 0)
             {
-                // The input is sampled at the current simulation time. Once the
-                // qualifying command is observed again, elapsed simulation time is
-                // the only cadence-independent measure of the held dwell.
                 _elapsedSeconds += delta;
             }
         }
@@ -202,17 +165,17 @@ public sealed class EndpointDetent
         // A zero hold has no detent to wait at, so it releases even when holds do not.
         if ((_holdReleases || _holdDurationSeconds <= 0) && _elapsedSeconds + 1e-12 >= _holdDurationSeconds)
         {
-            _state = EndpointDetentState.Unlocked;
+            State = EndpointDetentState.Unlocked;
             _elapsedSeconds = 0;
         }
 
-        return _state;
+        return State;
     }
 
     /// <summary>Clears a pending hold, an unlocked latch, and an armed double tap.</summary>
     public void Reset()
     {
-        _state = EndpointDetentState.Locked;
+        State = EndpointDetentState.Locked;
         _tapReleaseTime = double.NaN;
         _elapsedSeconds = 0;
     }
@@ -220,30 +183,9 @@ public sealed class EndpointDetent
     /// <summary>Clears a pending hold or an armed double tap, keeping an unlocked latch.</summary>
     public void CancelPendingHold()
     {
-        if (_state == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime))
+        if (State == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime))
         {
             Reset();
-        }
-    }
-
-    private static void ValidateConfiguration(double endpointEpsilon, double resetHysteresis)
-    {
-        if (endpointEpsilon < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(endpointEpsilon));
-        }
-
-        if (resetHysteresis < endpointEpsilon)
-        {
-            throw new ArgumentOutOfRangeException(nameof(resetHysteresis));
-        }
-    }
-
-    private static void ValidateBoundary(double boundary)
-    {
-        if (double.IsNaN(boundary) || double.IsInfinity(boundary) || boundary < 0 || boundary > 1)
-        {
-            throw new ArgumentOutOfRangeException(nameof(boundary));
         }
     }
 }

@@ -32,7 +32,7 @@ internal static class ThrottleGaugeData
         if (afterburner && RegionsField?.GetValue(gauge) is Array { Length: > 0 } regions &&
             regions.GetValue(regions.Length - 1) is { } finalRegion &&
             StartField?.GetValue(finalRegion) is float start && EndField?.GetValue(finalRegion) is float end &&
-            start > ThrottleBoundaryHold.InwardOffset && start < end && end <= 1f)
+            start > DetentRuntime.InwardOffset && start < end && end <= 1f)
         {
             boundary = start;
         }

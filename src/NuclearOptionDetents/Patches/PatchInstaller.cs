@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
 using NuclearOptionDetents.Compatibility;
@@ -20,53 +18,42 @@ internal sealed class PatchInstaller
 
     public (bool Active, string Status) Install()
     {
-        var patched = new List<MethodBase>();
         try
         {
             RuntimeCompatibility.ResolveThrottleObserverFields();
             ResolveOptionalCapability("airbrake", RuntimeCompatibility.ResolveAirbrakeFields);
             ResolveOptionalCapability("split airbrake", RuntimeCompatibility.ResolveSplitAirbrakeFields);
             ResolveOptionalCapability("afterburner", RuntimeCompatibility.ResolveJetNozzleFields);
+
             var target = AccessTools.DeclaredMethod(typeof(PilotPlayerState), "PlayerThrottleAxis1Controls", Type.EmptyTypes)
                          ?? throw new MissingMethodException(nameof(PilotPlayerState), "PlayerThrottleAxis1Controls");
-            var postfixMethod = AccessTools.DeclaredMethod(typeof(ThrottleInputPatch), nameof(ThrottleInputPatch.Postfix)) ??
-                                throw new MissingMethodException(nameof(ThrottleInputPatch), nameof(ThrottleInputPatch.Postfix));
-            _harmony.Patch(target, postfix: new HarmonyMethod(postfixMethod) { priority = Priority.Last });
-            patched.Add(target);
+            _harmony.Patch(
+                target,
+                postfix: new HarmonyMethod(typeof(ThrottleInputPatch), nameof(ThrottleInputPatch.Postfix)) { priority = Priority.Last });
 
-            var controlFrameTarget = AccessTools.DeclaredMethod(
-                                         typeof(PilotPlayerState),
-                                         "PlayerControls",
-                                         Type.EmptyTypes) ??
-                                     throw new MissingMethodException(nameof(PilotPlayerState), "PlayerControls");
-            var controlFramePostfix = AccessTools.DeclaredMethod(
-                                          typeof(PlayerControlsPatch),
-                                          nameof(PlayerControlsPatch.Postfix)) ??
-                                      throw new MissingMethodException(nameof(PlayerControlsPatch), nameof(PlayerControlsPatch.Postfix));
-            _harmony.Patch(controlFrameTarget, postfix: new HarmonyMethod(controlFramePostfix) { priority = Priority.Last });
-            patched.Add(controlFrameTarget);
+            var controlFrameTarget = AccessTools.DeclaredMethod(typeof(PilotPlayerState), "PlayerControls", Type.EmptyTypes)
+                                     ?? throw new MissingMethodException(nameof(PilotPlayerState), "PlayerControls");
+            _harmony.Patch(
+                controlFrameTarget,
+                postfix: new HarmonyMethod(typeof(PlayerControlsPatch), nameof(PlayerControlsPatch.Postfix)) { priority = Priority.Last });
 
             var leaveTarget = AccessTools.DeclaredMethod(typeof(PilotPlayerState), "LeaveState", Type.EmptyTypes);
             if (leaveTarget is not null)
             {
-                var leavePrefix = AccessTools.DeclaredMethod(typeof(PilotStateLeavePatch), nameof(PilotStateLeavePatch.Prefix)) ??
-                                  throw new MissingMethodException(nameof(PilotStateLeavePatch), nameof(PilotStateLeavePatch.Prefix));
-                _harmony.Patch(leaveTarget, prefix: new HarmonyMethod(leavePrefix));
-                patched.Add(leaveTarget);
+                _harmony.Patch(
+                    leaveTarget,
+                    prefix: new HarmonyMethod(typeof(PilotStateLeavePatch), nameof(PilotStateLeavePatch.Prefix)));
             }
             else
             {
                 _log.LogWarning("PilotPlayerState.LeaveState() was not found. Scene, identity, and observer-gap resets remain active.");
             }
 
-            return (true, $"active: {RuntimeCompatibility.FormatMethod(target)}");
+            return (true, $"active: {target.ReturnType.FullName} {target.DeclaringType?.FullName}::{target.Name}()");
         }
         catch (Exception exception)
         {
-            foreach (var method in patched)
-            {
-                _harmony.Unpatch(method, HarmonyPatchType.All, HarmonyId);
-            }
+            _harmony.UnpatchSelf();
             return (false, $"unavailable: {exception.Message}");
         }
     }
@@ -84,5 +71,4 @@ internal sealed class PatchInstaller
             _log.LogWarning($"{name} capability discovery unavailable: {exception.Message}");
         }
     }
-
 }

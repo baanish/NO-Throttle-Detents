@@ -4,55 +4,25 @@ using System.Globalization;
 namespace NuclearOptionDetents.Core;
 
 /// <summary>An opt-in user profile for one exact aircraft ID. Invalid fields fail open to vanilla behavior.</summary>
-internal sealed record CustomAirframeConfig
+internal sealed record CustomAirframeConfig(
+    bool Enabled,
+    string AircraftId,
+    AirbrakePath AirbrakePath,
+    bool HasAfterburner,
+    int AfterburnerNozzleCount,
+    float AfterburnerStart,
+    float AfterburnerEnd,
+    string DryDetentPercentages,
+    int DryDetentHoldMilliseconds,
+    bool DetectEndpoints = true)
 {
     private const int MaximumDryDetents = 8;
 
     public static CustomAirframeConfig Disabled { get; } = new(
-        false,
-        string.Empty,
-        AirbrakePath.None,
-        false,
-        1,
-        0.9f,
-        1f,
-        string.Empty,
-        200);
+        false, string.Empty, AirbrakePath.None, false, 1, 0.9f, 1f, string.Empty, 200);
 
-    public CustomAirframeConfig(
-        bool enabled,
-        string aircraftId,
-        AirbrakePath airbrakePath,
-        bool hasAfterburner,
-        int afterburnerNozzleCount,
-        float afterburnerStart,
-        float afterburnerEnd,
-        string dryDetentPercentages,
-        int dryDetentHoldMilliseconds,
-        bool detectEndpoints = true)
-    {
-        Enabled = enabled;
-        AircraftId = (aircraftId ?? string.Empty).Trim();
-        AirbrakePath = airbrakePath;
-        HasAfterburner = hasAfterburner;
-        AfterburnerNozzleCount = afterburnerNozzleCount;
-        AfterburnerStart = afterburnerStart;
-        AfterburnerEnd = afterburnerEnd;
-        DryDetentPercentages = (dryDetentPercentages ?? string.Empty).Trim();
-        DryDetentHoldMilliseconds = dryDetentHoldMilliseconds;
-        DetectEndpoints = detectEndpoints;
-    }
-
-    public bool Enabled { get; }
-    public string AircraftId { get; }
-    public AirbrakePath AirbrakePath { get; }
-    public bool HasAfterburner { get; }
-    public int AfterburnerNozzleCount { get; }
-    public float AfterburnerStart { get; }
-    public float AfterburnerEnd { get; }
-    public string DryDetentPercentages { get; }
-    public int DryDetentHoldMilliseconds { get; }
-    public bool DetectEndpoints { get; }
+    public string AircraftId { get; init; } = (AircraftId ?? string.Empty).Trim();
+    public string DryDetentPercentages { get; init; } = (DryDetentPercentages ?? string.Empty).Trim();
 
     private bool HasEnabledProfile => Enabled && AircraftId.Length > 0;
     private bool DefinesEndpoints => AirbrakePath != AirbrakePath.None || HasAfterburner;
@@ -81,10 +51,8 @@ internal sealed record CustomAirframeConfig
         preset = new AirframePreset(
             AircraftId,
             AircraftId,
-            collective: false,
+            Collective: false,
             AirbrakePath,
-            HasAfterburner,
-            AirbrakePath == AirbrakePath.None ? null : 0f,
             HasAfterburner ? AfterburnerNozzleCount : null,
             HasAfterburner ? AfterburnerStart : null,
             HasAfterburner ? AfterburnerEnd : null);

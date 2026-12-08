@@ -163,7 +163,7 @@ internal sealed class CustomAircraftProfiles
 
     private static string AircraftLabel(string id, string displayName) =>
         $"{displayName} ({id})" +
-        (string.Equals(id, RuntimeController.CurrentAircraftId, StringComparison.OrdinalIgnoreCase)
+        (string.Equals(id, RuntimeController.Current?.CurrentAircraftId, StringComparison.OrdinalIgnoreCase)
             ? "  [CURRENT]"
             : string.Empty);
 
@@ -202,22 +202,7 @@ internal sealed class CustomAircraftProfiles
                 new GUIContent("Reset profile", "Restore this aircraft's custom settings to their defaults."),
                 GUILayout.Width(90)))
         {
-            foreach (var entry in new ConfigEntryBase[]
-            {
-                profile.Enabled,
-                profile.AirbrakePath,
-                profile.HasAfterburner,
-                profile.AfterburnerNozzleCount,
-                profile.AfterburnerStart,
-                profile.AfterburnerEnd,
-                profile.DryDetentPercentages,
-                profile.DryDetentHoldMilliseconds,
-                profile.DetectEndpoints,
-            })
-            {
-                entry.BoxedValue = entry.DefaultValue;
-                _editBuffers.Remove(entry);
-            }
+            profile.Reset(_editBuffers);
         }
         GUILayout.EndHorizontal();
 
@@ -300,6 +285,7 @@ internal sealed class CustomAircraftProfiles
     private sealed class ProfileEntries
     {
         private readonly string _id;
+        private readonly List<ConfigEntryBase> _editable = new();
         public ConfigEntry<string> DisplayName { get; }
         public ConfigEntry<bool> Enabled { get; }
         public ConfigEntry<AirbrakePath> AirbrakePath { get; }
@@ -315,11 +301,18 @@ internal sealed class CustomAircraftProfiles
         {
             _id = id;
             var section = ProfileSectionPrefix + Uri.EscapeDataString(id);
-            ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null) =>
-                config.Bind(section, key, defaultValue, Hidden(description, range));
+            ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null, bool editable = true)
+            {
+                var entry = config.Bind(section, key, defaultValue, Hidden(description, range));
+                if (editable)
+                {
+                    _editable.Add(entry);
+                }
+                return entry;
+            }
 
             var defaults = CustomAirframeConfig.Disabled;
-            DisplayName = Bind("DisplayName", displayName, "Last observed aircraft name.");
+            DisplayName = Bind("DisplayName", displayName, "Last observed aircraft name.", editable: false);
             Enabled = Bind("Enabled", defaults.Enabled, "Enable this custom profile.");
             AirbrakePath = Bind("AirbrakePath", defaults.AirbrakePath, "Idle airbrake implementation.");
             HasAfterburner = Bind("HasAfterburner", defaults.HasAfterburner, "Whether this aircraft has afterburner.");
@@ -335,6 +328,15 @@ internal sealed class CustomAircraftProfiles
                 "Hold required to cross custom detents.", new AcceptableValueRange<int>(0, 2000));
             DetectEndpoints = Bind("DetectEndpoints", defaults.DetectEndpoints,
                 "Find endpoint detents from the throttle gauge when no preset applies.");
+        }
+
+        public void Reset(Dictionary<ConfigEntryBase, string> editBuffers)
+        {
+            foreach (var entry in _editable)
+            {
+                entry.BoxedValue = entry.DefaultValue;
+                editBuffers.Remove(entry);
+            }
         }
 
         public CustomAirframeConfig Read() =>

@@ -14,9 +14,7 @@ public static class ThrottleOutputOwnership
         SimulatedThrottleRange range,
         bool invertOutput = false)
     {
-        if (!foreignThrottlePatchPresent ||
-            double.IsNaN(publicThrottle) || double.IsInfinity(publicThrottle) ||
-            double.IsNaN(simulatedThrottle) || double.IsInfinity(simulatedThrottle))
+        if (!foreignThrottlePatchPresent || !double.IsFinite(publicThrottle) || !double.IsFinite(simulatedThrottle))
         {
             return false;
         }

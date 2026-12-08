@@ -14,10 +14,10 @@ public static class ThrottleCommands
     /// <summary>The game's own throttle input deadzone.</summary>
     public const float VanillaInputDeadzone = 0.1f;
 
-    public static ThrottleCommand FromRawAxis(double rawAxis, bool reverseDirection = false) =>
-        FromRawAxis(rawAxis, reverseDirection, VanillaInputDeadzone);
-
-    internal static ThrottleCommand FromRawAxis(double rawAxis, bool reverseDirection, float deadzone)
+    public static ThrottleCommand FromRawAxis(
+        double rawAxis,
+        bool reverseDirection = false,
+        float deadzone = VanillaInputDeadzone)
     {
         if (rawAxis > deadzone)
         {
@@ -30,19 +30,5 @@ public static class ThrottleCommands
         }
 
         return ThrottleCommand.Neutral;
-    }
-
-    public static bool IsDirection(ThrottleCommand command, DetentDirection direction)
-    {
-        return direction == DetentDirection.Lower
-            ? command == ThrottleCommand.Decrease
-            : command == ThrottleCommand.Increase;
-    }
-
-    public static bool IsOppositeDirection(ThrottleCommand command, DetentDirection direction)
-    {
-        return direction == DetentDirection.Lower
-            ? command == ThrottleCommand.Increase
-            : command == ThrottleCommand.Decrease;
     }
 }
