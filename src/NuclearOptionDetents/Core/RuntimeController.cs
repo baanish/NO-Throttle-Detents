@@ -549,9 +549,8 @@ internal static class RuntimeController
         }
         var preset = _activePreset;
         var needsGauge = preset is null && !_gaugeEndpoints.HasValue;
-        var profile = _settings.CustomAirframe;
         if (needsGauge
-            ? _airframeId.Length == 0 || (profile.Matches(_airframeId) && !profile.DetectEndpoints)
+            ? _airframeId.Length == 0 || !_settings.CustomAirframe.AllowsGaugeDetection(_airframeId)
             : !(ExpectsAirbrake && !_boundaries.Idle.HasValue || ExpectsAfterburner && !_boundaries.Afterburner.HasValue))
         {
             return false;

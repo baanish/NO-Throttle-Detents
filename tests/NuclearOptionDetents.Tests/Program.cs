@@ -1257,6 +1257,7 @@ internal static class Program
         Equal(2, resolved.AfterburnerNozzleCount);
         Equal(0.82f, resolved.AfterburnerStart);
         False(AirframePresetCatalog.TryGet("Test_CustomJet_2", custom, out _));
+        True(custom.AllowsGaugeDetection("Test_CustomJet_2"));
 
         var collision = CustomAirframe(
             "MULTIROLE1",
@@ -1276,6 +1277,17 @@ internal static class Program
             nozzleCount: 0,
             afterburnerStart: 1f);
         False(AirframePresetCatalog.TryGet("BrokenJet", invalid, out _));
+
+        var invalidRange = CustomAirframe("BrokenJet", AirbrakePath.None, hasAfterburner: true, afterburnerStart: 1f);
+        False(AirframePresetCatalog.TryGet("BrokenJet", invalidRange, out _));
+        False(invalidRange.AllowsGaugeDetection("BrokenJet"));
+
+        var dryOnly = CustomAirframe("Test_CustomJet", AirbrakePath.None, hasAfterburner: false, dryDetents: "67");
+        False(AirframePresetCatalog.TryGet("Test_CustomJet", dryOnly, out _));
+        True(dryOnly.AllowsGaugeDetection("Test_CustomJet"));
+        var optedOut = CustomAirframe("Test_CustomJet", AirbrakePath.None, hasAfterburner: false,
+            dryDetents: "67", detectEndpoints: false);
+        False(optedOut.AllowsGaugeDetection("Test_CustomJet"));
     }
 
     private static void CustomDryDetentPercentagesAreValidated()
@@ -1655,7 +1667,8 @@ internal static class Program
         bool hasAfterburner,
         int nozzleCount = 1,
         float afterburnerStart = 0.9f,
-        string dryDetents = "") =>
+        string dryDetents = "",
+        bool detectEndpoints = true) =>
         new(
             enabled: true,
             id,
@@ -1665,7 +1678,8 @@ internal static class Program
             afterburnerStart,
             afterburnerEnd: 1f,
             dryDetents,
-            dryDetentHoldMilliseconds: 200);
+            dryDetentHoldMilliseconds: 200,
+            detectEndpoints: detectEndpoints);
 
     private static DetentRuntimeInput InteriorInput(
         double time,

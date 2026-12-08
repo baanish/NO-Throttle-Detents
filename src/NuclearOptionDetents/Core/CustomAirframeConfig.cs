@@ -55,28 +55,25 @@ internal sealed record CustomAirframeConfig
     public bool DetectEndpoints { get; }
 
     private bool HasEnabledProfile => Enabled && AircraftId.Length > 0;
+    private bool DefinesEndpoints => AirbrakePath != AirbrakePath.None || HasAfterburner;
 
     public bool Matches(string aircraftId) =>
         HasEnabledProfile && string.Equals(AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase);
 
+    public bool AllowsGaugeDetection(string aircraftId) =>
+        !Matches(aircraftId) || (DetectEndpoints && !DefinesEndpoints);
+
     public bool TryCreatePreset(out AirframePreset preset)
     {
         preset = null!;
-        if (!HasEnabledProfile ||
+        if (!HasEnabledProfile || !DefinesEndpoints ||
             AirbrakePath < AirbrakePath.None || AirbrakePath > AirbrakePath.Split)
         {
             return false;
         }
 
-        if (HasAfterburner)
-        {
-            if (AfterburnerNozzleCount <= 0 ||
-                !(AfterburnerStart >= 0f && AfterburnerStart < AfterburnerEnd && AfterburnerEnd <= 1f))
-            {
-                return false;
-            }
-        }
-        else if (AirbrakePath == AirbrakePath.None)
+        if (HasAfterburner && (AfterburnerNozzleCount <= 0 ||
+            !(AfterburnerStart >= 0f && AfterburnerStart < AfterburnerEnd && AfterburnerEnd <= 1f)))
         {
             return false;
         }

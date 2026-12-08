@@ -89,7 +89,8 @@ a malformed list disables that aircraft's custom detents.
 
 A built-in preset always wins for the endpoint detents. Otherwise, a profile
 that only adds custom stops keeps the gauge-detected endpoints unless
-**Detect endpoints from gauge** is off.
+**Detect endpoints from gauge** is off. A profile with invalid endpoint
+settings leaves the endpoints to the game rather than using the gauge.
 
 ## Capability discovery confirms parts at seat entry
 
