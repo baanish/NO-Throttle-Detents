@@ -5,6 +5,8 @@
 - Restores detents with PauelsRandomFixes' `ThrottleInputFix`.
 - Adds detents for relative analog throttle axes.
 - Detects airbrake and afterburner detents on eligible add-on aircraft without presets.
+- Keeps detected endpoints when a profile only adds dry detents, with an option to turn detection off.
+- Names endpoints handled by PauelsRandomFixes in the F1 status.
 
 ## 0.6.0
 

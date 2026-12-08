@@ -69,7 +69,9 @@ catalog, and each aircraft keeps its own profile. A profile can do two things:
   range. The mod still checks that the aircraft's parts match before a detent
   runs.
 - Add up to eight detents inside the dry range, on any non-collective
-  aircraft.
+  aircraft. These do not replace endpoint stops. To turn off gauge detection
+  for an aircraft without a preset, uncheck **Detect endpoints from gauge**
+  in its enabled profile.
 
 ![Aircraft Profile selector showing installed aircraft and custom settings](docs/screenshots/config-aircraft-profiles.png)
 

@@ -212,6 +212,7 @@ internal sealed class CustomAircraftProfiles
                 profile.AfterburnerEnd,
                 profile.DryDetentPercentages,
                 profile.DryDetentHoldMilliseconds,
+                profile.DetectEndpoints,
             })
             {
                 entry.BoxedValue = entry.DefaultValue;
@@ -219,6 +220,10 @@ internal sealed class CustomAircraftProfiles
             }
         }
         GUILayout.EndHorizontal();
+
+        profile.DetectEndpoints.Value = GUILayout.Toggle(
+            profile.DetectEndpoints.Value,
+            new GUIContent("Detect endpoints from gauge", "Use the throttle gauge to find airbrake and afterburner stops when no preset applies."));
 
         GUILayout.BeginHorizontal();
         GUILayout.Label(new GUIContent("Airbrake", "How idle airbrake is implemented."), GUILayout.Width(105));
@@ -304,6 +309,7 @@ internal sealed class CustomAircraftProfiles
         public ConfigEntry<float> AfterburnerEnd { get; }
         public ConfigEntry<string> DryDetentPercentages { get; }
         public ConfigEntry<int> DryDetentHoldMilliseconds { get; }
+        public ConfigEntry<bool> DetectEndpoints { get; }
 
         public ProfileEntries(ConfigFile config, string id, string displayName)
         {
@@ -327,6 +333,8 @@ internal sealed class CustomAircraftProfiles
                 "Cockpit percentages, comma-separated.");
             DryDetentHoldMilliseconds = Bind("DryDetentHoldMilliseconds", defaults.DryDetentHoldMilliseconds,
                 "Hold required to cross custom detents.", new AcceptableValueRange<int>(0, 2000));
+            DetectEndpoints = Bind("DetectEndpoints", defaults.DetectEndpoints,
+                "Find endpoint detents from the throttle gauge when no preset applies.");
         }
 
         public CustomAirframeConfig Read() =>
@@ -339,6 +347,7 @@ internal sealed class CustomAircraftProfiles
                 AfterburnerStart.Value,
                 AfterburnerEnd.Value,
                 DryDetentPercentages.Value,
-                DryDetentHoldMilliseconds.Value);
+                DryDetentHoldMilliseconds.Value,
+                DetectEndpoints.Value);
     }
 }

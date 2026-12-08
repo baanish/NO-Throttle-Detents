@@ -1110,13 +1110,20 @@ internal static class Program
 
     private static void ReadinessReportsPrfDetentOwnership()
     {
-        var reason = "PauelsRandomFixes is applying its own throttle detents";
-        Equal($"NOT APPLICABLE - {reason}", RuntimeReadinessPolicy.Evaluate(ReadyFlight with
+        Equal("NOT APPLICABLE - Airbrake and afterburner (PauelsRandomFixes)", RuntimeReadinessPolicy.Evaluate(ReadyFlight with
         {
-            ThrottleBypassReason = reason,
-            Yielded = (true, true),
+            Yielded = new EndpointDetents(Idle: true, Afterburner: true),
         }));
-        Equal("Detected airbrake", RuntimeReadinessPolicy.Evaluate(ReadyFlight with { Yielded = (false, true) }));
+        Equal("Detected airbrake | Afterburner (PauelsRandomFixes)", RuntimeReadinessPolicy.Evaluate(ReadyFlight with
+        {
+            Yielded = new EndpointDetents(Idle: false, Afterburner: true),
+        }));
+        Equal("Airbrake and afterburner (PauelsRandomFixes) | Custom detents enabled", RuntimeReadinessPolicy.Evaluate(ReadyFlight with
+        {
+            Yielded = new EndpointDetents(Idle: true, Afterburner: true),
+            InteriorDetentsConfigured = true,
+            InteriorDetentsEnabled = true,
+        }));
     }
 
     private static void AirframePresetAllowlistIsPinned()

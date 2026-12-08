@@ -1,5 +1,7 @@
 namespace NuclearOptionDetents.Core;
 
+internal readonly record struct EndpointDetents(bool Idle, bool Afterburner);
+
 internal readonly record struct RuntimeReadinessInput(
     bool MasterEnabled,
     bool IdleEnabled,
@@ -16,7 +18,7 @@ internal readonly record struct RuntimeReadinessInput(
     bool InteriorDetentsConfigured = false,
     bool RelativeThrottle = false,
     string? ThrottleBypassReason = null,
-    (bool Idle, bool Afterburner) Yielded = default);
+    EndpointDetents Yielded = default);
 
 internal static class RuntimeReadinessPolicy
 {
@@ -68,6 +70,17 @@ internal static class RuntimeReadinessPolicy
             (false, true) => "Detected afterburner",
             _ => null,
         };
+        var yielded = (input.Yielded.Idle, input.Yielded.Afterburner) switch
+        {
+            (true, true) => "Airbrake and afterburner (PauelsRandomFixes)",
+            (true, false) => "Airbrake (PauelsRandomFixes)",
+            (false, true) => "Afterburner (PauelsRandomFixes)",
+            _ => null,
+        };
+        if (endpoints is null && yielded is not null && !input.InteriorDetentsEnabled)
+            return $"NOT APPLICABLE - {yielded}";
+        if (yielded is not null)
+            endpoints = endpoints is null ? yielded : $"{endpoints} | {yielded}";
         if (input.InteriorDetentsEnabled)
             return endpoints is null ? "Custom detents enabled" : $"{endpoints} | Custom detents enabled";
 

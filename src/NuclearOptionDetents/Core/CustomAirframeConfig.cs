@@ -28,7 +28,8 @@ internal sealed record CustomAirframeConfig
         float afterburnerStart,
         float afterburnerEnd,
         string dryDetentPercentages,
-        int dryDetentHoldMilliseconds)
+        int dryDetentHoldMilliseconds,
+        bool detectEndpoints = true)
     {
         Enabled = enabled;
         AircraftId = (aircraftId ?? string.Empty).Trim();
@@ -39,6 +40,7 @@ internal sealed record CustomAirframeConfig
         AfterburnerEnd = afterburnerEnd;
         DryDetentPercentages = (dryDetentPercentages ?? string.Empty).Trim();
         DryDetentHoldMilliseconds = dryDetentHoldMilliseconds;
+        DetectEndpoints = detectEndpoints;
     }
 
     public bool Enabled { get; }
@@ -50,6 +52,7 @@ internal sealed record CustomAirframeConfig
     public float AfterburnerEnd { get; }
     public string DryDetentPercentages { get; }
     public int DryDetentHoldMilliseconds { get; }
+    public bool DetectEndpoints { get; }
 
     private bool HasEnabledProfile => Enabled && AircraftId.Length > 0;
 

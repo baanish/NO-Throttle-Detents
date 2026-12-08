@@ -87,8 +87,9 @@ direction and track release state per position, so nearby positions cannot
 mask one another. Each profile matches one exact `UnitDefinition.jsonKey`, and
 a malformed list disables that aircraft's custom detents.
 
-A built-in preset always wins for the endpoint detents. A profile on a
-built-in aircraft adds its custom detents on top.
+A built-in preset always wins for the endpoint detents. Otherwise, a profile
+that only adds custom stops keeps the gauge-detected endpoints unless
+**Detect endpoints from gauge** is off.
 
 ## Capability discovery confirms parts at seat entry
 
@@ -103,7 +104,7 @@ and the live components must agree:
 - An afterburner preset needs exactly its nozzle count, with every nozzle's
   afterburner range matching the preset. The AB-4 therefore needs all four.
 
-For an aircraft with no preset or enabled custom profile, see the
+For an aircraft without a built-in or custom endpoint preset, see the
 [aircraft discovery rules](AIRFRAME-PRESETS.md#aircraft-without-a-preset).
 
 If an expected part is still missing, the runtime rescans: up to 12 scans
@@ -127,7 +128,8 @@ ownership again when Harmony changes the throttle method's patch list.
   detents use that prefix's accumulator mapping and leave sensitivity to it.
 - With a positive `ThrottleInputFix` hold, Nuclear Option Detents steps aside
   only at each endpoint PauelsRandomFixes has initialized for that seat.
-  Custom dry detents still work.
+  Custom dry detents still work. The F1 status names the endpoints handled by
+  PauelsRandomFixes, and the Info log records changes in ownership.
 - Any other prefix that skips the original turns the detents off, because its
   accumulator mapping is unknown.
 - A foreign patch that publishes a throttle value different from the

@@ -14,7 +14,7 @@ namespace NuclearOptionDetents.Patches;
 /// </summary>
 internal static class ThrottleInputPatch
 {
-    private static (Patch[], Patch[], Patch[], Patch[], Patch[]) _patches;
+    private static PatchArrays _patches;
     private static bool _foreignPatches;
     private static bool _legacyPrf;
     private static PrfThrottleInput? _prf;
@@ -28,9 +28,12 @@ internal static class ThrottleInputPatch
         try
         {
             ReadPatchOwnership(__originalMethod);
-            RuntimeController.ObserveThrottle(
-                __instance, __runOriginal, !__runOriginal && _legacyPrf,
-                __runOriginal ? null : _prf, _foreignPatches);
+            var source = __runOriginal ? ThrottleInputSource.Original
+                : _legacyPrf ? ThrottleInputSource.LegacyPrf
+                : _prf is not null ? ThrottleInputSource.Prf
+                : ThrottleInputSource.UnknownReplacement;
+            RuntimeController.ObserveThrottle(__instance,
+                new ThrottlePatchObservation(source, HasForeignPatches: _foreignPatches, Prf: __runOriginal ? null : _prf));
         }
         catch (Exception exception)
         {
@@ -50,7 +53,7 @@ internal static class ThrottleInputPatch
             return;
         }
 
-        var patches = (info.prefixes, info.postfixes, info.transpilers, info.finalizers, info.ilmanipulators);
+        var patches = new PatchArrays(info.prefixes, info.postfixes, info.transpilers, info.finalizers, info.ilmanipulators);
         if (_patches == patches)
         {
             return;
@@ -82,6 +85,9 @@ internal static class ThrottleInputPatch
                           (patch != replacement || (!_legacyPrf && _prf is null)));
         _patches = patches;
     }
+
+    private readonly record struct PatchArrays(
+        Patch[] Prefixes, Patch[] Postfixes, Patch[] Transpilers, Patch[] Finalizers, Patch[] IlManipulators);
 }
 
 /// <summary>Drops all cached local-player state when the pilot leaves the seat.</summary>
