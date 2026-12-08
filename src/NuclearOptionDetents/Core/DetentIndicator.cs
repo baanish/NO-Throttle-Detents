@@ -124,43 +124,31 @@ public static class DetentIndicatorPolicy
     }
 }
 
-/// <summary>Renders a snapshot as the one short HUD line, idle taking precedence when both boundaries qualify.</summary>
-public static class DetentIndicatorText
+internal readonly record struct DetentIndicatorText(string? Endpoint, double? DryPercent, int? HoldPercent)
 {
-    /// <summary>Empty when nothing is held, so callers can treat the returned text as the whole HUD state.</summary>
-    public static string Format(in DetentIndicatorSnapshot snapshot)
+    public static DetentIndicatorText FromSnapshot(in DetentIndicatorSnapshot snapshot)
     {
         if (snapshot.Idle.Visible)
         {
-            return FormatLine("IDLE", snapshot.Idle);
+            return FromLine(snapshot.Idle, "IDLE");
         }
-
         if (snapshot.Afterburner.Visible)
         {
-            return FormatLine("AB", snapshot.Afterburner);
+            return FromLine(snapshot.Afterburner, "AB");
         }
 
-        return snapshot.Interior.Visible
-            ? FormatLine(
-                snapshot.Interior.BoundaryPercent.ToString("0.##", CultureInfo.InvariantCulture) + "%",
-                snapshot.Interior)
-            : string.Empty;
+        return snapshot.Interior.Visible ? FromLine(snapshot.Interior, null) : default;
     }
 
-    private static string FormatLine(string boundary, in DetentIndicatorLine line)
+    public override string ToString()
     {
-        if (line.State != EndpointDetentState.Holding)
-        {
-            return $"{boundary} LOCK";
-        }
-
-        return $"{boundary} HOLD {RoundedPercent(line.Progress)}%";
+        var boundary = Endpoint ?? (DryPercent is { } dry ? dry.ToString("0.##", CultureInfo.InvariantCulture) + "%" : null);
+        return boundary is null ? string.Empty : HoldPercent is { } hold ? $"{boundary} HOLD {hold}%" : $"{boundary} LOCK";
     }
 
-    /// <summary>Shared by the text formatter and the HUD's change detection so both agree on when the number moved.</summary>
-    internal static int RoundedPercent(double progress)
-    {
-        var clamped = Math.Max(0, Math.Min(1, progress));
-        return (int)Math.Round(clamped * 100, MidpointRounding.AwayFromZero);
-    }
+    private static DetentIndicatorText FromLine(in DetentIndicatorLine line, string? endpoint) =>
+        new(endpoint, endpoint is null ? line.BoundaryPercent : null,
+            line.State == EndpointDetentState.Holding
+                ? (int)Math.Round(Math.Max(0, Math.Min(1, line.Progress)) * 100, MidpointRounding.AwayFromZero)
+                : null);
 }

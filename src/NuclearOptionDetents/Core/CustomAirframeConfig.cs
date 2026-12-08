@@ -1,11 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 
 namespace NuclearOptionDetents.Core;
 
 /// <summary>An opt-in user profile for one exact aircraft ID. Invalid fields fail open to vanilla behavior.</summary>
-internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
+internal sealed record CustomAirframeConfig
 {
     private const int MaximumDryDetents = 8;
 
@@ -52,41 +51,31 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
     public string DryDetentPercentages { get; }
     public int DryDetentHoldMilliseconds { get; }
 
+    private bool HasEnabledProfile => Enabled && AircraftId.Length > 0;
+
     public bool Matches(string aircraftId) =>
-        Enabled &&
-        AircraftId.Length > 0 &&
-        string.Equals(AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase);
+        HasEnabledProfile && string.Equals(AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase);
 
     public bool TryCreatePreset(out AirframePreset preset)
     {
         preset = null!;
-        if (!Enabled || AircraftId.Length == 0 ||
+        if (!HasEnabledProfile ||
             AirbrakePath < AirbrakePath.None || AirbrakePath > AirbrakePath.Split)
         {
             return false;
         }
 
-        if (!HasAfterburner && AirbrakePath == AirbrakePath.None)
-        {
-            return false;
-        }
-
-        int? nozzleCount = null;
-        float? afterburnerStart = null;
-        float? afterburnerEnd = null;
         if (HasAfterburner)
         {
             if (AfterburnerNozzleCount <= 0 ||
-                !IsFinite(AfterburnerStart) || !IsFinite(AfterburnerEnd) ||
-                AfterburnerStart < 0f || AfterburnerEnd > 1f ||
-                AfterburnerStart >= AfterburnerEnd)
+                !(AfterburnerStart >= 0f && AfterburnerStart < AfterburnerEnd && AfterburnerEnd <= 1f))
             {
                 return false;
             }
-
-            nozzleCount = AfterburnerNozzleCount;
-            afterburnerStart = AfterburnerStart;
-            afterburnerEnd = AfterburnerEnd;
+        }
+        else if (AirbrakePath == AirbrakePath.None)
+        {
+            return false;
         }
 
         preset = new AirframePreset(
@@ -96,9 +85,9 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
             AirbrakePath,
             HasAfterburner,
             AirbrakePath == AirbrakePath.None ? null : 0f,
-            nozzleCount,
-            afterburnerStart,
-            afterburnerEnd);
+            HasAfterburner ? AfterburnerNozzleCount : null,
+            HasAfterburner ? AfterburnerStart : null,
+            HasAfterburner ? AfterburnerEnd : null);
         return true;
     }
 
@@ -106,7 +95,7 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
     public bool TryGetDryDetentFractions(out double[] fractions)
     {
         fractions = Array.Empty<double>();
-        if (!Enabled || AircraftId.Length == 0)
+        if (!HasEnabledProfile)
         {
             return false;
         }
@@ -122,61 +111,32 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
             return false;
         }
 
-        var parsed = new List<double>(tokens.Length);
-        foreach (var token in tokens)
+        var parsed = new double[tokens.Length];
+        for (var index = 0; index < tokens.Length; index++)
         {
-            if (!double.TryParse(token.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) ||
-                double.IsNaN(percent) || double.IsInfinity(percent) ||
-                percent <= 0 || percent >= 100)
+            if (!double.TryParse(tokens[index].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) ||
+                percent is not (> 0 and < 100))
             {
                 return false;
             }
 
-            parsed.Add(percent / 100.0);
+            parsed[index] = percent / 100.0;
         }
 
-        parsed.Sort();
-        for (var index = parsed.Count - 1; index > 0; index--)
+        Array.Sort(parsed);
+        var count = 0;
+        var previous = double.NegativeInfinity;
+        foreach (var fraction in parsed)
         {
-            if (Math.Abs(parsed[index] - parsed[index - 1]) <= 0.000001)
+            if (fraction - previous > 0.000001)
             {
-                parsed.RemoveAt(index);
+                parsed[count++] = fraction;
             }
+            previous = fraction;
         }
 
-        fractions = parsed.ToArray();
+        Array.Resize(ref parsed, count);
+        fractions = parsed;
         return true;
     }
-
-    public bool Equals(CustomAirframeConfig? other) =>
-        other is not null &&
-        Enabled == other.Enabled &&
-        string.Equals(AircraftId, other.AircraftId, StringComparison.Ordinal) &&
-        AirbrakePath == other.AirbrakePath &&
-        HasAfterburner == other.HasAfterburner &&
-        AfterburnerNozzleCount == other.AfterburnerNozzleCount &&
-        AfterburnerStart.Equals(other.AfterburnerStart) &&
-        AfterburnerEnd.Equals(other.AfterburnerEnd) &&
-        string.Equals(DryDetentPercentages, other.DryDetentPercentages, StringComparison.Ordinal) &&
-        DryDetentHoldMilliseconds == other.DryDetentHoldMilliseconds;
-
-    public override bool Equals(object? obj) => Equals(obj as CustomAirframeConfig);
-
-    public override int GetHashCode()
-    {
-        unchecked
-        {
-            var hash = Enabled ? 1 : 0;
-            hash = (hash * 397) ^ AircraftId.GetHashCode();
-            hash = (hash * 397) ^ (int)AirbrakePath;
-            hash = (hash * 397) ^ (HasAfterburner ? 1 : 0);
-            hash = (hash * 397) ^ AfterburnerNozzleCount;
-            hash = (hash * 397) ^ AfterburnerStart.GetHashCode();
-            hash = (hash * 397) ^ AfterburnerEnd.GetHashCode();
-            hash = (hash * 397) ^ DryDetentPercentages.GetHashCode();
-            return (hash * 397) ^ DryDetentHoldMilliseconds;
-        }
-    }
-
-    private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 }

@@ -4,8 +4,7 @@ using System.Collections.Generic;
 namespace NuclearOptionDetents.Core;
 
 /// <summary>
-/// Explicit compatibility data for one installed Nuclear Option airframe.
-/// Unknown IDs are intentionally not represented, so a new airframe remains vanilla.
+/// Explicit compatibility data for one Nuclear Option airframe.
 /// </summary>
 internal sealed class AirframePreset
 {
@@ -51,12 +50,6 @@ internal sealed class AirframePreset
     public float? AfterburnerDetentBoundary { get; }
 }
 
-internal enum AirframeFeature
-{
-    Airbrake,
-    Afterburner,
-}
-
 internal enum AirbrakePath
 {
     None = 0,
@@ -69,34 +62,7 @@ internal enum AirbrakePath
 /// represented per stage so compatibility cannot be established by an aggregate
 /// min/max that hides a mismatched or unpinned stage.
 /// </summary>
-internal readonly struct AfterburnerRangeSample
-{
-    public AfterburnerRangeSample(float start, float end)
-    {
-        (Start, End) = (start, end);
-    }
-
-    public float Start { get; }
-    public float End { get; }
-}
-
-internal readonly struct AfterburnerNozzleSample
-{
-    public AfterburnerNozzleSample(
-        bool capabilityReadable,
-        bool hasAfterburner,
-        bool rangesReadable,
-        IReadOnlyList<AfterburnerRangeSample> ranges)
-    {
-        (CapabilityReadable, HasAfterburner, RangesReadable, Ranges) =
-            (capabilityReadable, hasAfterburner, rangesReadable, ranges);
-    }
-
-    public bool CapabilityReadable { get; }
-    public bool HasAfterburner { get; }
-    public bool RangesReadable { get; }
-    public IReadOnlyList<AfterburnerRangeSample> Ranges { get; }
-}
+internal readonly record struct AfterburnerRangeSample(float Start, float End);
 
 internal static class AfterburnerCompatibility
 {
@@ -118,7 +84,7 @@ internal static class AfterburnerCompatibility
     /// </summary>
     public static bool TryAggregatePinnedRanges(
         AirframePreset? preset,
-        IReadOnlyList<AfterburnerNozzleSample> nozzles,
+        IReadOnlyList<IReadOnlyList<AfterburnerRangeSample>?> nozzles,
         out float start,
         out float end)
     {
@@ -132,55 +98,46 @@ internal static class AfterburnerCompatibility
             return false;
         }
 
-        var foundRange = false;
-        var sawAfterburnerNozzle = false;
-        var sawNonAfterburnerNozzle = false;
+        return TryAggregateRanges(nozzles, (expectedStart, expectedEnd), out start, out end);
+    }
+
+    public static float? InferDetentBoundary(float gaugeStart, IReadOnlyList<IReadOnlyList<AfterburnerRangeSample>?> nozzles) =>
+        TryAggregateRanges(nozzles, null, out var start, out var end) &&
+        start > ThrottleBoundaryHold.InwardOffset && end <= 1f
+            ? Math.Min(gaugeStart, start)
+            : null;
+
+    private static bool TryAggregateRanges(
+        IReadOnlyList<IReadOnlyList<AfterburnerRangeSample>?> nozzles,
+        (float Start, float End)? expected,
+        out float start,
+        out float end)
+    {
+        start = 1f;
+        end = 0f;
         foreach (var nozzle in nozzles)
         {
-            if (!nozzle.CapabilityReadable)
+            if (nozzle is null || nozzle.Count == 0)
             {
                 return false;
             }
 
-            if (!nozzle.HasAfterburner)
+            foreach (var range in nozzle)
             {
-                sawNonAfterburnerNozzle = true;
-                continue;
-            }
-
-            sawAfterburnerNozzle = true;
-            if (!nozzle.RangesReadable || nozzle.Ranges.Count == 0)
-            {
-                return false;
-            }
-
-            foreach (var range in nozzle.Ranges)
-            {
-                if (!RangeIsFinite(range.Start) ||
-                    !RangeIsFinite(range.End) ||
-                    Math.Abs(range.Start - expectedStart) > 0.0005f ||
-                    Math.Abs(range.End - expectedEnd) > 0.0005f)
+                expected ??= (range.Start, range.End);
+                if (!RangeIsFinite(range.Start) || !RangeIsFinite(range.End) ||
+                    range.Start >= range.End ||
+                    Math.Abs(range.Start - expected.Value.Start) > 0.0005f ||
+                    Math.Abs(range.End - expected.Value.End) > 0.0005f)
                 {
                     return false;
                 }
-
-                if (!foundRange)
-                {
-                    start = range.Start;
-                    end = range.End;
-                    foundRange = true;
-                }
-                else
-                {
-                    start = Math.Min(start, range.Start);
-                    end = Math.Max(end, range.End);
-                }
+                start = Math.Min(start, range.Start);
+                end = Math.Max(end, range.End);
             }
         }
 
-        return sawAfterburnerNozzle &&
-               !sawNonAfterburnerNozzle &&
-               foundRange;
+        return nozzles.Count > 0;
     }
 
     private static bool RangeIsFinite(float value) =>
@@ -247,57 +204,18 @@ internal static class AirframePresetCatalog
         return custom.Matches(id) && custom.TryCreatePreset(out preset);
     }
 
-    /// <summary>
-    /// Returns true for a pinned, non-collective aircraft with at least one detent.
-    /// Live component checks still decide whether each individual gate can run.
-    /// </summary>
-    public static bool SupportsDetents(AirframePreset? preset, bool runtimeCollective) =>
-        preset is not null &&
-        !preset.Collective &&
-        !runtimeCollective &&
-        (preset.HasAirbrake || preset.HasAfterburner);
+    public static bool AllowsNonCollectiveDetents(AirframePreset? preset, bool runtimeCollective) =>
+        !runtimeCollective && preset is not { Collective: true };
 
-    /// <summary>
-    /// Returns true only after the allowlisted preset and live component agree.
-    /// This preserves vanilla behavior for unknown, collective, or unsupported systems.
-    /// </summary>
-    public static bool CanGate(
-        AirframePreset? preset,
-        AirframeFeature feature,
-        bool runtimeCollective,
-        bool liveFeatureConfirmed)
-    {
-        if (preset is null || preset.Collective || runtimeCollective || !liveFeatureConfirmed)
+    public static float? ResolveIdleBoundary(
+        AirframePreset? preset, bool gaugeAirbrake, int ownedAirbrakes, int ownedSplitSurfaces) =>
+        preset?.AirbrakePath switch
         {
-            return false;
-        }
-
-        return feature switch
-        {
-            AirframeFeature.Airbrake => preset.HasAirbrake,
-            AirframeFeature.Afterburner => preset.HasAfterburner,
-            _ => false,
+            AirbrakePath.Component when ownedAirbrakes > 0 => preset.IdleAirbrakeBoundary ?? 0f,
+            AirbrakePath.Split when ownedSplitSurfaces > 0 => preset.IdleAirbrakeBoundary ?? 0f,
+            null when gaugeAirbrake && (ownedAirbrakes > 0 || ownedSplitSurfaces > 0) => 0f,
+            _ => null,
         };
-    }
-
-    public static bool AfterburnerRangeMatches(
-        AirframePreset? preset,
-        float liveStart,
-        float liveEnd,
-        float tolerance = 0.0005f)
-    {
-        if (preset?.AfterburnerStart is not float expectedStart ||
-            preset.AfterburnerEnd is not float expectedEnd ||
-            float.IsNaN(liveStart) || float.IsNaN(liveEnd) ||
-            float.IsInfinity(liveStart) || float.IsInfinity(liveEnd))
-        {
-            return false;
-        }
-
-        var allowedError = Math.Max(0f, tolerance);
-        return Math.Abs(liveStart - expectedStart) <= allowedError &&
-               Math.Abs(liveEnd - expectedEnd) <= allowedError;
-    }
 
     private static Dictionary<string, AirframePreset> CreateIndex()
     {

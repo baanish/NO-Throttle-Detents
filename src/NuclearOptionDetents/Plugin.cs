@@ -29,7 +29,7 @@ public sealed class Plugin : BaseUnityPlugin
         RuntimeController.Initialize(_modConfig, Logger);
         _networkValidation = new NetworkValidationObserver(_modConfig, Logger);
         _patchInstaller = new PatchInstaller(Logger);
-        _patchInstaller.Install();
+        var throttleObserver = _patchInstaller.Install();
         try
         {
             InitializeHudIndicator();
@@ -42,10 +42,8 @@ public sealed class Plugin : BaseUnityPlugin
         }
         SceneManager.activeSceneChanged += HandleActiveSceneChanged;
 
-        RuntimeController.SetPatchStatus(_patchInstaller.ThrottleObserver.IsActive);
-        Logger.LogInfo(
-            $"{PluginName} {PluginVersion} loaded. " +
-            $"Throttle={_patchInstaller.ThrottleObserver}.");
+        RuntimeController.SetPatchStatus(throttleObserver.Active);
+        Logger.LogInfo($"{PluginName} {PluginVersion} loaded. Throttle={throttleObserver.Status}.");
     }
 
     private void Start() => _modConfig?.RefreshInstalledAircraft();

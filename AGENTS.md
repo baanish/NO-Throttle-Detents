@@ -30,12 +30,12 @@ add infrastructure to make a prototype look production-ready.
 
 ## Invariants
 
-- Unknown/new aircraft remain vanilla unless the player enables an exact-ID
-  custom profile. Collective controls, analog throttle axes (HOTAS), and absent
-  systems always remain vanilla.
-- Built-in presets are keyed by `UnitDefinition.jsonKey`; runtime discovery
-  cannot add one automatically. A player may opt an unknown aircraft into an
-  exact-ID custom profile, which still requires matching local components.
+- Match built-in presets by `UnitDefinition.jsonKey`. Preserve their
+  exclusions and pinned capabilities. Never add a preset at runtime.
+- For an ID without a preset, use an enabled exact-ID custom profile first.
+  Otherwise infer each endpoint only when the fixed-wing throttle gauge and
+  owned local parts agree. Leave an unconfirmed endpoint vanilla.
+- Collective controls, absolute throttle axes, and absent systems stay vanilla.
 - Afterburner code may only suppress an existing vanilla `true` decision.
 - AB-4 requires all four expected afterburner nozzles to match the preset.
 - Release packages ship with `DebugLogging = false`.

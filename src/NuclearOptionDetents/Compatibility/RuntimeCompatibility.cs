@@ -3,43 +3,43 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using NuclearOptionDetents.Core;
 using Rewired;
 
 namespace NuclearOptionDetents.Compatibility;
 
 internal static class RuntimeCompatibility
 {
-    public static AccessTools.FieldRef<PilotPlayerState, Player>? PilotPlayer { get; private set; }
-    public static AccessTools.FieldRef<PilotPlayerState, bool>? PilotCollective { get; private set; }
-    public static AccessTools.FieldRef<PilotPlayerState, float>? PilotStrength { get; private set; }
-    public static AccessTools.FieldRef<PilotPlayerState, Pilot>? PilotStatePilot { get; private set; }
-    public static AccessTools.FieldRef<Pilot, Aircraft>? PilotOwnedAircraft { get; private set; }
-    public static AccessTools.FieldRef<PilotPlayerState, ControlInputs>? PilotControlInputs { get; private set; }
-    public static AccessTools.FieldRef<PilotPlayerState, float>? PilotSimulatedThrottle { get; private set; }
-    public static Func<Aircraft, bool>? AircraftAutoHoverEnabled { get; private set; }
-    public static Func<Aircraft, bool>? IsLocalAircraft { get; private set; }
+    internal sealed record ThrottleFields(
+        AccessTools.FieldRef<PilotPlayerState, Player> Player,
+        AccessTools.FieldRef<PilotPlayerState, bool> Collective,
+        AccessTools.FieldRef<PilotPlayerState, float> Strength,
+        AccessTools.FieldRef<PilotPlayerState, Pilot> Pilot,
+        AccessTools.FieldRef<Pilot, Aircraft> Aircraft,
+        AccessTools.FieldRef<PilotPlayerState, ControlInputs> Inputs,
+        AccessTools.FieldRef<PilotPlayerState, float> SimulatedThrottle,
+        Func<Aircraft, bool> AutoHover,
+        Func<Aircraft, bool> IsLocalAircraft);
+
+    public static ThrottleFields? Throttle { get; private set; }
     public static AccessTools.FieldRef<Airbrake, Aircraft>? AirbrakeSerializedAircraft { get; private set; }
     public static AccessTools.FieldRef<Airbrake, Aircraft>? AirbrakeAttachedAircraft { get; private set; }
     public static AccessTools.FieldRef<ControlSurface, Aircraft>? ControlSurfaceAircraft { get; private set; }
     public static AccessTools.FieldRef<ControlSurface, float>? ControlSurfaceMaxSplit { get; private set; }
     public static AccessTools.FieldRef<JetNozzle, Aircraft>? JetNozzleAircraft { get; private set; }
-    public static FieldInfo? JetNozzleAfterburners { get; private set; }
-    public static FieldInfo? JetNozzleAfterburnerThrottleStart { get; private set; }
-    public static FieldInfo? JetNozzleAfterburnerThrottleEnd { get; private set; }
-    public static FieldInfo? AircraftDefinition { get; private set; }
-    public static FieldInfo? UnitDefinitionJsonKey { get; private set; }
-    public static FieldInfo? UnitDefinitionName { get; private set; }
+    private static (FieldInfo Array, FieldInfo Start, FieldInfo End)? _afterburnerFields;
+    private static FieldInfo? _aircraftDefinition;
+    private static (FieldInfo Id, FieldInfo Name)? _definitionIdentity;
 
     public static void ResolveThrottleObserverFields()
     {
-        ValidateDirectControlMembers(readsThrottle: true, readsNegativeThrottle: true);
-        var playerField = RequireDeclaredField(typeof(PilotPlayerState), "player", typeof(Player));
-        var collectiveField = RequireDeclaredField(typeof(PilotPlayerState), "collective", typeof(bool));
-        var strengthField = RequireDeclaredField(typeof(PilotPlayerState), "pilotStrength", typeof(float));
+        RequireDirectField(typeof(ControlInputs), "throttle", typeof(float), isStatic: false);
+        RequireDirectField(typeof(PlayerSettings), "invertCollective", typeof(bool), isStatic: true);
+        RequireDirectField(typeof(GameManager), "flightControlsEnabled", typeof(bool), isStatic: true);
+        RequireDirectField(typeof(PlayerSettings), "throttleUseNegative", typeof(bool), isStatic: true);
+        RequireDirectField(typeof(PlayerSettings), "throttleUseRelative", typeof(bool), isStatic: true);
         var pilotField = RequireField(typeof(PilotBaseState), "pilot", typeof(Pilot));
-        var pilotAircraftField = RequireDeclaredField(typeof(Pilot), "aircraft", typeof(Aircraft));
         var inputsField = RequireField(typeof(PilotBaseState), "controlInputs", typeof(ControlInputs));
-        var simulatedThrottleField = RequireDeclaredField(typeof(PilotPlayerState), "simulatedThrottle", typeof(float));
         var autoHoverMethod = AccessTools.DeclaredMethod(typeof(Aircraft), "IsAutoHoverEnabled", Type.EmptyTypes) ??
                               throw new MissingMethodException(typeof(Aircraft).FullName, "IsAutoHoverEnabled");
         if (autoHoverMethod.ReturnType != typeof(bool))
@@ -55,27 +55,27 @@ internal static class RuntimeCompatibility
         {
             throw new InvalidOperationException("GameManager.IsLocalAircraft(Aircraft) has an unexpected shape.");
         }
-        AircraftDefinition = RequireField(typeof(Aircraft), "definition", typeof(UnitDefinition));
-        UnitDefinitionJsonKey = RequireDeclaredField(typeof(UnitDefinition), "jsonKey", typeof(string));
-        UnitDefinitionName = RequireDeclaredField(typeof(UnitDefinition), "unitName", typeof(string));
-        PilotPlayer = AccessTools.FieldRefAccess<PilotPlayerState, Player>(playerField);
-        PilotCollective = AccessTools.FieldRefAccess<PilotPlayerState, bool>(collectiveField);
-        PilotStrength = AccessTools.FieldRefAccess<PilotPlayerState, float>(strengthField);
-        PilotStatePilot = AccessTools.FieldRefAccess<PilotPlayerState, Pilot>(pilotField);
-        PilotOwnedAircraft = AccessTools.FieldRefAccess<Pilot, Aircraft>(pilotAircraftField);
-        PilotControlInputs = AccessTools.FieldRefAccess<PilotPlayerState, ControlInputs>(inputsField);
-        PilotSimulatedThrottle = AccessTools.FieldRefAccess<PilotPlayerState, float>(simulatedThrottleField);
-        AircraftAutoHoverEnabled = AccessTools.MethodDelegate<Func<Aircraft, bool>>(autoHoverMethod);
-        IsLocalAircraft = AccessTools.MethodDelegate<Func<Aircraft, bool>>(localAircraftMethod);
+        _aircraftDefinition = RequireField(typeof(Aircraft), "definition", typeof(UnitDefinition));
+        _definitionIdentity = (
+            RequireField(typeof(UnitDefinition), "jsonKey", typeof(string), declared: true),
+            RequireField(typeof(UnitDefinition), "unitName", typeof(string), declared: true));
+        Throttle = new(
+            DeclaredRef<PilotPlayerState, Player>("player"),
+            DeclaredRef<PilotPlayerState, bool>("collective"),
+            DeclaredRef<PilotPlayerState, float>("pilotStrength"),
+            AccessTools.FieldRefAccess<PilotPlayerState, Pilot>(pilotField),
+            DeclaredRef<Pilot, Aircraft>("aircraft"),
+            AccessTools.FieldRefAccess<PilotPlayerState, ControlInputs>(inputsField),
+            DeclaredRef<PilotPlayerState, float>("simulatedThrottle"),
+            AccessTools.MethodDelegate<Func<Aircraft, bool>>(autoHoverMethod),
+            AccessTools.MethodDelegate<Func<Aircraft, bool>>(localAircraftMethod));
     }
 
     public static bool TryGetAirframeIdentity(Aircraft aircraft, out string id, out string displayName)
     {
         id = string.Empty;
         displayName = string.Empty;
-        var definitionField = AircraftDefinition;
-        if (definitionField is null ||
-            definitionField.GetValue(aircraft) is not UnitDefinition definition)
+        if (_aircraftDefinition?.GetValue(aircraft) is not UnitDefinition definition)
         {
             return false;
         }
@@ -87,100 +87,58 @@ internal static class RuntimeCompatibility
     {
         id = string.Empty;
         displayName = string.Empty;
-        var jsonKeyField = UnitDefinitionJsonKey;
-        var nameField = UnitDefinitionName;
-        if (jsonKeyField is null || nameField is null)
+        if (_definitionIdentity is not { } identity)
         {
             return false;
         }
 
-        id = jsonKeyField.GetValue(definition) as string ?? string.Empty;
-        displayName = nameField.GetValue(definition) as string ?? string.Empty;
+        id = identity.Id.GetValue(definition) as string ?? string.Empty;
+        displayName = identity.Name.GetValue(definition) as string ?? string.Empty;
         return !string.IsNullOrEmpty(id);
     }
 
     public static void ResolveAirbrakeFields()
     {
-        var serializedAircraftField = RequireDeclaredField(typeof(Airbrake), "aircraft", typeof(Aircraft));
-        var attachedAircraftField = RequireDeclaredField(typeof(Airbrake), "attachedAircraft", typeof(Aircraft));
-        AirbrakeSerializedAircraft = AccessTools.FieldRefAccess<Airbrake, Aircraft>(serializedAircraftField);
-        AirbrakeAttachedAircraft = AccessTools.FieldRefAccess<Airbrake, Aircraft>(attachedAircraftField);
+        (AirbrakeSerializedAircraft, AirbrakeAttachedAircraft) =
+            (DeclaredRef<Airbrake, Aircraft>("aircraft"), DeclaredRef<Airbrake, Aircraft>("attachedAircraft"));
     }
 
     public static void ResolveSplitAirbrakeFields()
     {
-        var aircraftField = RequireDeclaredField(typeof(ControlSurface), "aircraft", typeof(Aircraft));
-        var maxSplitField = RequireDeclaredField(typeof(ControlSurface), "maxSplit", typeof(float));
-        ControlSurfaceAircraft = AccessTools.FieldRefAccess<ControlSurface, Aircraft>(aircraftField);
-        ControlSurfaceMaxSplit = AccessTools.FieldRefAccess<ControlSurface, float>(maxSplitField);
+        (ControlSurfaceAircraft, ControlSurfaceMaxSplit) =
+            (DeclaredRef<ControlSurface, Aircraft>("aircraft"), DeclaredRef<ControlSurface, float>("maxSplit"));
     }
 
     public static void ResolveJetNozzleFields()
     {
-        var aircraftField = RequireDeclaredField(typeof(JetNozzle), "aircraft", typeof(Aircraft));
-        JetNozzleAircraft = AccessTools.FieldRefAccess<JetNozzle, Aircraft>(aircraftField);
-        JetNozzleAfterburners = AccessTools.DeclaredField(typeof(JetNozzle), "afterburners") ??
-                                  throw new MissingFieldException(typeof(JetNozzle).FullName, "afterburners");
-        var afterburnerType = JetNozzleAfterburners.FieldType.GetElementType() ??
+        JetNozzleAircraft = DeclaredRef<JetNozzle, Aircraft>("aircraft");
+        var array = AccessTools.DeclaredField(typeof(JetNozzle), "afterburners") ??
+                    throw new MissingFieldException(typeof(JetNozzle).FullName, "afterburners");
+        var afterburnerType = array.FieldType.GetElementType() ??
                               throw new InvalidOperationException("JetNozzle.afterburners is not an array.");
-        JetNozzleAfterburnerThrottleStart = RequireDeclaredField(afterburnerType, "throttleStart", typeof(float));
-        JetNozzleAfterburnerThrottleEnd = RequireDeclaredField(afterburnerType, "throttleEnd", typeof(float));
+        _afterburnerFields = (array,
+            RequireField(afterburnerType, "throttleStart", typeof(float), declared: true),
+            RequireField(afterburnerType, "throttleEnd", typeof(float), declared: true));
     }
 
-    public static bool TryGetAfterburnerCapability(JetNozzle nozzle, out bool hasAfterburner)
+    public static IReadOnlyList<AfterburnerRangeSample>? ReadAfterburnerRanges(JetNozzle nozzle)
     {
-        hasAfterburner = false;
-        var field = JetNozzleAfterburners;
-        if (field is null || !field.FieldType.IsArray)
+        if (_afterburnerFields is not { } fields || fields.Array.GetValue(nozzle) is not Array afterburners)
         {
-            return false;
+            return null;
         }
 
-        if (field.GetValue(nozzle) is not Array afterburners)
+        var ranges = new List<AfterburnerRangeSample>(afterburners.Length);
+        foreach (var stage in afterburners)
         {
-            return true;
-        }
-
-        for (var index = 0; index < afterburners.Length; index++)
-        {
-            if (afterburners.GetValue(index) is not null)
+            if (stage is not null)
             {
-                hasAfterburner = true;
-                break;
+                ranges.Add(new AfterburnerRangeSample(
+                    (float)fields.Start.GetValue(stage),
+                    (float)fields.End.GetValue(stage)));
             }
         }
-
-        return true;
-    }
-
-    public static bool TryGetAfterburnerThrottleRanges(
-        JetNozzle nozzle,
-        List<AfterburnerThrottleRange> ranges)
-    {
-        ranges.Clear();
-        var arrayField = JetNozzleAfterburners;
-        var startField = JetNozzleAfterburnerThrottleStart;
-        var endField = JetNozzleAfterburnerThrottleEnd;
-        if (arrayField is null || startField is null || endField is null ||
-            arrayField.GetValue(nozzle) is not Array afterburners)
-        {
-            return false;
-        }
-
-        for (var index = 0; index < afterburners.Length; index++)
-        {
-            var afterburner = afterburners.GetValue(index);
-            if (afterburner is null)
-            {
-                continue;
-            }
-
-            ranges.Add(new AfterburnerThrottleRange(
-                (float)startField.GetValue(afterburner),
-                (float)endField.GetValue(afterburner)));
-        }
-
-        return true;
+        return ranges;
     }
 
     public static string FormatMethod(MethodBase method)
@@ -191,24 +149,12 @@ internal static class RuntimeCompatibility
         return $"{returnType} {method.DeclaringType?.FullName}::{method.Name}({parameters})";
     }
 
-    private static void ValidateDirectControlMembers(bool readsThrottle, bool readsNegativeThrottle)
-    {
-        if (readsThrottle)
-        {
-            RequireDirectField(typeof(ControlInputs), "throttle", typeof(float), isStatic: false);
-        }
-
-        RequireDirectField(typeof(PlayerSettings), "invertCollective", typeof(bool), isStatic: true);
-        RequireDirectField(typeof(GameManager), "flightControlsEnabled", typeof(bool), isStatic: true);
-        if (readsNegativeThrottle)
-        {
-            RequireDirectField(typeof(PlayerSettings), "throttleUseNegative", typeof(bool), isStatic: true);
-        }
-    }
+    private static AccessTools.FieldRef<T, TField> DeclaredRef<T, TField>(string name) =>
+        AccessTools.FieldRefAccess<T, TField>(RequireField(typeof(T), name, typeof(TField), declared: true));
 
     private static void RequireDirectField(Type type, string name, Type expectedType, bool isStatic)
     {
-        var field = RequireDeclaredField(type, name, expectedType);
+        var field = RequireField(type, name, expectedType, declared: true);
         if (field.IsStatic != isStatic)
         {
             throw new InvalidOperationException(
@@ -216,40 +162,16 @@ internal static class RuntimeCompatibility
         }
     }
 
-    private static FieldInfo RequireDeclaredField(Type type, string name, Type expectedType)
+    private static FieldInfo RequireField(Type type, string name, Type expectedType, bool declared = false)
     {
-        var field = AccessTools.DeclaredField(type, name) ??
+        var field = (declared ? AccessTools.DeclaredField(type, name) : AccessTools.Field(type, name)) ??
             throw new MissingFieldException(type.FullName, name);
-        ValidateField(field, expectedType);
-        return field;
-    }
-
-    private static FieldInfo RequireField(Type type, string name, Type expectedType)
-    {
-        var field = AccessTools.Field(type, name) ??
-            throw new MissingFieldException(type.FullName, name);
-        ValidateField(field, expectedType);
-        return field;
-    }
-
-    private static void ValidateField(FieldInfo field, Type expectedType)
-    {
         if (field.FieldType != expectedType)
         {
             throw new InvalidOperationException(
                 $"Field {field.DeclaringType?.FullName}.{field.Name} is {field.FieldType.FullName}; expected {expectedType.FullName}.");
         }
+        return field;
     }
 
-}
-
-internal readonly struct AfterburnerThrottleRange
-{
-    public AfterburnerThrottleRange(float start, float end)
-    {
-        (Start, End) = (start, end);
-    }
-
-    public float Start { get; }
-    public float End { get; }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Logging;
 using NuclearOptionDetents.Compatibility;
 using NuclearOptionDetents.Config;
@@ -27,87 +28,74 @@ internal static class RuntimeController
         holdMilliseconds: 200,
         crossingEpsilon: 0.001,
         resetHysteresis: 0.02);
-    private static readonly List<JetNozzle> AfterburnerCandidates = new();
-    private static readonly List<AfterburnerNozzleSample> AfterburnerSamples = new();
     private static EffectiveSettings _settings;
-    private static bool _hasSettings;
     private static DetentIndicatorSnapshot _indicator = DetentIndicatorSnapshot.Hidden;
-    private static bool _hasEffectiveSimulatedThrottle;
-    private static double _effectiveSimulatedThrottle;
-    private static PilotPlayerState? _localState;
-    private static Aircraft? _localAircraft;
-    private static ControlInputs? _localInputs;
-    private static bool _localCollective;
+    private static double? _effectiveSimulatedThrottle;
+    private static (PilotPlayerState? State, Aircraft? Aircraft, ControlInputs? Inputs, bool Collective) _seat;
     private static AirframePreset? _activePreset;
     private static double[] _customDryDetentFractions = Array.Empty<double>();
-    private static bool _customDisplayRangeKnown;
-    private static double _customDisplayStart;
-    private static double _customDisplayEnd = 1;
+    private static (double Start, double End)? _customDisplayRange;
     private static string _airframeId = string.Empty;
     private static string _airframeName = string.Empty;
-    private static bool _aircraftCapabilitiesKnown;
-    private static bool _liveAirbrakeComponentConfirmed;
-    private static bool _liveSplitAirbrakeConfirmed;
-    private static bool _liveAfterburnerConfirmed;
-    private static float _liveAfterburnerStart;
-    private static float _liveAfterburnerEnd;
-    private static bool _afterburnerRangeMatchesPreset;
-    private static bool _hasAirbrake;
-    private static bool _hasAfterburner;
+    private static (float? Idle, float? Afterburner) _boundaries;
+    private static (bool Airbrake, float? Afterburner)? _gaugeEndpoints;
     private static int _capabilityDiscoveryAttempts;
     private static float _nextCapabilityDiscoveryTime;
     private static int _lastObservedFrame = -1;
-    private static bool _patchStatusKnown;
-    private static bool _throttleObserverActive;
-    private static bool _idleGateActive;
-    private static bool _afterburnerGateActive;
-    private static bool _foreignThrottleBypassActive;
+    private static bool? _throttleObserverActive;
+    private const string PrfDetentOwner = "PauelsRandomFixes is applying its own throttle detents";
+    private const string ForeignThrottleOwner = "Another mod is controlling throttle";
+    private static string? _throttleBypassReason;
+    private static (bool Idle, bool Afterburner) _prfDetents;
     private static ThrottleInputDevice _throttleDevice;
+    private static bool _relativeThrottle;
     private static readonly HashSet<string> ReportedFailures = new();
+    private static bool ExpectsAirbrake => _activePreset?.HasAirbrake ?? _gaugeEndpoints?.Airbrake == true;
+    private static bool ExpectsAfterburner => _activePreset?.HasAfterburner ?? _gaugeEndpoints?.Afterburner.HasValue == true;
 
     /// <summary>Called once at plugin load; the reset leaves the runtime in the same state as leaving an aircraft.</summary>
     public static void Initialize(ModConfig config, ManualLogSource log)
     {
         _config = config;
         _log = log;
-        _patchStatusKnown = false;
+        _throttleObserverActive = null;
         ResetAll("initialization");
     }
 
     /// <summary>Status line for the config UI. Never throws: a failed check reports caution rather than breaking the settings window.</summary>
-    public static RuntimeReadinessResult BestEffortReadiness
+    public static string BestEffortReadiness
     {
         get
         {
             try
             {
                 var settings = ReadSettings();
-                var hasPlayerAircraft = !ReferenceEquals(_localState, null) &&
-                                        !ReferenceEquals(_localAircraft, null) &&
-                                        !ReferenceEquals(_localInputs, null);
                 return RuntimeReadinessPolicy.Evaluate(new RuntimeReadinessInput(
                     settings.Enabled,
                     settings.IdleEnabled,
                     settings.AfterburnerEnabled,
-                    _patchStatusKnown,
                     _throttleObserverActive,
-                    _idleGateActive,
-                    _afterburnerGateActive,
-                    hasPlayerAircraft,
-                    _activePreset is not null || _customDryDetentFractions.Length > 0,
-                    _localCollective,
+                    !ReferenceEquals(_seat.State, null),
+                    _activePreset is not null || _gaugeEndpoints is { Airbrake: true } or { Afterburner: not null } ||
+                    _customDryDetentFractions.Length > 0,
+                    !AirframePresetCatalog.AllowsNonCollectiveDetents(_activePreset, _seat.Collective),
                     _throttleDevice,
-                    _aircraftCapabilitiesKnown,
-                    _hasAirbrake,
-                    _hasAfterburner,
+                    RuntimeReadinessPolicy.AreEnabledCapabilitiesKnown(
+                        _activePreset is not null || _gaugeEndpoints.HasValue,
+                        settings.IdleEnabled, settings.AfterburnerEnabled,
+                        ExpectsAirbrake, ExpectsAfterburner,
+                        _boundaries.Idle.HasValue, _boundaries.Afterburner.HasValue),
+                    _boundaries.Idle.HasValue,
+                    _boundaries.Afterburner.HasValue,
                     CustomDetentsApply(),
-                    _customDryDetentFractions.Length > 0));
+                    _customDryDetentFractions.Length > 0,
+                    _relativeThrottle,
+                    _throttleBypassReason,
+                    _prfDetents));
             }
             catch
             {
-                return new RuntimeReadinessResult(
-                    RuntimeReadinessState.Caution,
-                    "CAUTION - Status check failed");
+                return "CAUTION - Status check failed";
             }
         }
     }
@@ -118,17 +106,16 @@ internal static class RuntimeController
 
     /// <summary>Last evaluated HUD state; hidden whenever the runtime resets, so a stale line cannot survive an aircraft or scene change.</summary>
     public static DetentIndicatorSnapshot IndicatorSnapshot => _indicator;
-    internal static Aircraft? LocalAircraft => _localAircraft;
+    internal static Aircraft? LocalAircraft => _seat.Aircraft;
     internal static bool HasCustomThrottleDisplayRange(Aircraft aircraft) =>
-        ReferenceEquals(_localAircraft, aircraft) && _customDisplayRangeKnown;
+        ReferenceEquals(_seat.Aircraft, aircraft) && _customDisplayRange.HasValue;
     internal static DetentRuntimeSnapshot DetentSnapshot => _runtime.Snapshot;
-    internal static bool HasEffectiveSimulatedThrottle => _hasEffectiveSimulatedThrottle;
-    internal static double EffectiveSimulatedThrottle => _effectiveSimulatedThrottle;
+    internal static double? EffectiveSimulatedThrottle => _effectiveSimulatedThrottle;
 
     /// <summary>Updates custom detents from the local cockpit gauge's percentage range.</summary>
     internal static void SetCustomThrottleDisplayRange(Aircraft aircraft, double start, double end)
     {
-        if (!ReferenceEquals(_localAircraft, aircraft) ||
+        if (!ReferenceEquals(_seat.Aircraft, aircraft) ||
             double.IsNaN(start) || double.IsInfinity(start) ||
             double.IsNaN(end) || double.IsInfinity(end) || end <= start)
         {
@@ -137,211 +124,154 @@ internal static class RuntimeController
 
         start = SimulatedThrottleMapping.ClampPublic(start);
         end = SimulatedThrottleMapping.ClampPublic(end);
-        if (end <= start ||
-            _customDisplayRangeKnown &&
-            Math.Abs(start - _customDisplayStart) <= 0.000001 &&
-            Math.Abs(end - _customDisplayEnd) <= 0.000001)
+        if (end <= start || _customDisplayRange == (start, end))
         {
             return;
         }
 
-        _customDisplayRangeKnown = true;
-        _customDisplayStart = start;
-        _customDisplayEnd = end;
+        _customDisplayRange = (start, end);
         RebuildRuntime(ReadSettings());
-        RefreshApplicableCapabilities();
         if (_settings.DebugLogging && _log is not null && _customDryDetentFractions.Length > 0)
         {
             _log.LogInfo(
                 $"Custom detent HUD range for {_airframeId}: " +
-                $"{_customDisplayStart:0.####}..{_customDisplayEnd:0.####}");
+                $"{start:0.####}..{end:0.####}");
         }
     }
 
     internal static void ClearCustomThrottleDisplayRange(Aircraft aircraft)
     {
-        if (!ReferenceEquals(_localAircraft, aircraft) || !_customDisplayRangeKnown)
+        if (!ReferenceEquals(_seat.Aircraft, aircraft) || !_customDisplayRange.HasValue)
         {
             return;
         }
 
-        _customDisplayRangeKnown = false;
-        _customDisplayStart = 0;
-        _customDisplayEnd = 1;
+        _customDisplayRange = null;
         RebuildRuntime(ReadSettings());
-        RefreshApplicableCapabilities();
     }
 
     /// <summary>Records which patches actually installed; a gate whose patch is missing never claims to be active.</summary>
-    public static void SetPatchStatus(bool throttleObserverActive)
-    {
+    public static void SetPatchStatus(bool throttleObserverActive) =>
         _throttleObserverActive = throttleObserverActive;
-        _patchStatusKnown = true;
-        RefreshApplicableCapabilities();
-    }
 
     /// <summary>
     /// The per-frame entry point: resolves the local aircraft, applies throttle sensitivity, advances the
     /// detent state machine, pins the boundary hold, and publishes the HUD snapshot.
-    /// <paramref name="externalRelativeThrottleIntegrator"/> means another mod replaced vanilla's throttle
-    /// integration this frame; detents then run only if that mod is known to keep vanilla's signed
-    /// accumulator (<paramref name="externalUsesSignedMapping"/>), because pinning an unknown mapping
-    /// would move the throttle somewhere the player did not ask for.
-    /// <paramref name="foreignThrottlePatchPresent"/> allows the runtime to yield only while a foreign
-    /// postfix or transpiler is actually publishing a value outside that accumulator.
     /// </summary>
     public static void ObserveThrottle(
         PilotPlayerState state,
-        bool externalRelativeThrottleIntegrator,
-        bool externalUsesSignedMapping,
+        bool originalRan,
+        bool legacyPrf,
+        PrfThrottleInput? prf,
         bool foreignThrottlePatchPresent)
     {
         try
         {
-            var playerAccessor = RuntimeCompatibility.PilotPlayer;
-            var collectiveAccessor = RuntimeCompatibility.PilotCollective;
-            var pilotAccessor = RuntimeCompatibility.PilotStatePilot;
-            var aircraftAccessor = RuntimeCompatibility.PilotOwnedAircraft;
-            var inputsAccessor = RuntimeCompatibility.PilotControlInputs;
-            var simulatedThrottleAccessor = RuntimeCompatibility.PilotSimulatedThrottle;
-            var autoHoverAccessor = RuntimeCompatibility.AircraftAutoHoverEnabled;
-            var localAircraftAccessor = RuntimeCompatibility.IsLocalAircraft;
-            if (playerAccessor is null || collectiveAccessor is null || pilotAccessor is null ||
-                aircraftAccessor is null || inputsAccessor is null || simulatedThrottleAccessor is null ||
-                autoHoverAccessor is null || localAircraftAccessor is null)
+            if (RuntimeCompatibility.Throttle is not { } bindings)
             {
                 ResetAll("throttle accessors unavailable");
                 return;
             }
 
-            var player = playerAccessor(state);
-            var collective = collectiveAccessor(state);
-            var pilot = pilotAccessor(state);
-            var aircraft = ReferenceEquals(pilot, null) ? null : aircraftAccessor(pilot);
-            var inputs = inputsAccessor(state);
+            var player = bindings.Player(state);
+            var collective = bindings.Collective(state);
+            var pilot = bindings.Pilot(state);
+            var aircraft = ReferenceEquals(pilot, null) ? null : bindings.Aircraft(pilot);
+            var inputs = bindings.Inputs(state);
             if (ReferenceEquals(player, null) || !IsLiveUnityObject(aircraft) || ReferenceEquals(inputs, null))
             {
                 ResetAll("local input reference lost");
                 return;
             }
-            if (!localAircraftAccessor(aircraft!))
+            if (!bindings.IsLocalAircraft(aircraft!))
             {
                 ResetAll("throttle observer was not attached to the local aircraft");
                 return;
             }
 
-            var settings = ReadSettings();
-            EnsureSettings(settings);
             var simulationTime = Time.time;
-            if (!ReferenceEquals(_localState, state) ||
-                !ReferenceEquals(_localAircraft, aircraft) ||
-                !ReferenceEquals(_localInputs, inputs) ||
-                collective != _localCollective)
+            if (!ReferenceEquals(_seat.State, state) ||
+                !ReferenceEquals(_seat.Aircraft, aircraft) ||
+                !ReferenceEquals(_seat.Inputs, inputs) ||
+                collective != _seat.Collective)
             {
-                _localState = state;
-                _localAircraft = aircraft;
-                _localInputs = inputs;
-                _localCollective = collective;
-                _lastObservedFrame = -1;
-                _hasEffectiveSimulatedThrottle = false;
-                _indicator = DetentIndicatorSnapshot.Hidden;
-                _customDisplayRangeKnown = false;
-                _customDisplayStart = 0;
-                _customDisplayEnd = 1;
-                ResolveAirframeIdentity(aircraft!);
-                settings = ReadSettings();
-                _settings = settings;
-                _hasSettings = true;
-                ResolveAirframePreset();
-                ResetAircraftCapabilities();
-                DiscoverLocalCapabilities(aircraft!);
-                _nextCapabilityDiscoveryTime = simulationTime + CapabilityDiscoveryRetrySeconds;
-                RefreshApplicableCapabilities();
-                RebuildRuntime(settings);
-                _runtime.ObserveContext(aircraft, inputs);
-                if (settings.DebugLogging && _log is not null)
-                {
-                    _log.LogInfo(
-                        $"Detents attached to {_airframeName} ({_airframeId}): " +
-                        $"allowlisted={_activePreset is not null}, airbrake={_hasAirbrake}, afterburner={_hasAfterburner}, " +
-                        $"customDetents={_customDryDetentFractions.Length}, throttleDevice={_throttleDevice}, " +
-                        $"throttleUseNegative={PlayerSettings.throttleUseNegative}");
-                }
+                Attach(state, aircraft!, inputs, collective);
             }
 
-            if (NeedsCapabilityDiscovery() &&
-                _capabilityDiscoveryAttempts < MaxCapabilityDiscoveryAttempts &&
-                simulationTime >= _nextCapabilityDiscoveryTime)
+            var settings = ReadSettings();
+            EnsureSettings(settings);
+            if (RefreshLocalCapabilities(aircraft!, simulationTime))
             {
-                var hadAirbrake = _hasAirbrake;
-                var hadAfterburner = _hasAfterburner;
-                DiscoverLocalCapabilities(aircraft!);
-                _nextCapabilityDiscoveryTime = simulationTime + CapabilityDiscoveryRetrySeconds;
-                RefreshApplicableCapabilities();
-                if (hadAirbrake != _hasAirbrake || hadAfterburner != _hasAfterburner)
-                {
-                    RebuildRuntime(settings);
-                }
+                RebuildRuntime(settings);
             }
 
             var frame = Time.frameCount;
             var rawThrottle = player.GetAxisRaw("Throttle");
             var axisModifierHeld = player.GetButton("Axis Modifier");
             var requestedThrottle = inputs.throttle;
-            var throttleDevice = LatchThrottleDevice(player);
+            var throttleDevice = LatchThrottleDevice(player, prf is not null);
             if (throttleDevice != _throttleDevice && settings.DebugLogging && _log is not null)
             {
                 _log.LogInfo($"Throttle input device changed: {throttleDevice}");
             }
             _throttleDevice = throttleDevice;
-            // Only key and button input ramps the way the detents expect; analog axes stay vanilla.
-            var relativeThrottle = throttleDevice == ThrottleInputDevice.Digital;
+            var relativeAxis = PlayerSettings.throttleUseRelative;
+            var prfRelative = prf is not null && (relativeAxis ||
+                (throttleDevice == ThrottleInputDevice.Digital && prf.DigitalIsRelative()) ||
+                (throttleDevice == ThrottleInputDevice.SplitAnalog && prf.SplitAxisIsRelative()));
+            _relativeThrottle = relativeAxis || prfRelative || throttleDevice == ThrottleInputDevice.Digital;
             var reverseDirection = collective && PlayerSettings.invertCollective;
             var controlsEnabled = GameManager.flightControlsEnabled;
             var paused = Time.timeScale <= 0f;
-            var command = ThrottleCommands.FromRawAxis(rawThrottle, reverseDirection);
-            var simulatedThrottleBefore = simulatedThrottleAccessor(state);
-            var simulatedThrottleRange = externalUsesSignedMapping || PlayerSettings.throttleUseNegative
+            var command = prfRelative || legacyPrf
+                ? ThrottleCommands.FromRawAxis(prf?.RelativeInput(rawThrottle) ?? rawThrottle, reverseDirection, deadzone: 0f)
+                : ThrottleCommands.FromRawAxis(rawThrottle, reverseDirection);
+            var simulatedThrottleBefore = bindings.SimulatedThrottle(state);
+            var simulatedThrottleRange = (relativeAxis && (legacyPrf || prf is not null)) || PlayerSettings.throttleUseNegative
                 ? SimulatedThrottleRange.NegativeOneToOne
                 : SimulatedThrottleRange.ZeroToOne;
-            var foreignThrottleControl = ThrottleOutputOwnership.IsForeignControlActive(
-                foreignThrottlePatchPresent,
-                requestedThrottle,
-                simulatedThrottleBefore,
-                simulatedThrottleRange,
-                invertOutput: reverseDirection);
-            if (foreignThrottleControl != _foreignThrottleBypassActive)
+            var foreignOwner = !originalRan && !legacyPrf && prf is null ||
+                ThrottleOutputOwnership.IsForeignControlActive(
+                    foreignThrottlePatchPresent, requestedThrottle, simulatedThrottleBefore,
+                    simulatedThrottleRange, invertOutput: reverseDirection);
+            var autoHoverEnabled = bindings.AutoHover(aircraft!);
+            var idleConfigured = settings.IdleEnabled && _boundaries.Idle.HasValue;
+            var afterburnerConfigured = settings.AfterburnerEnabled && _boundaries.Afterburner.HasValue;
+            var customDetentsApply = CustomDetentsApply();
+            var prfDetents = prfRelative ? prf!.ActiveDetents() : default;
+            prfDetents = (prfDetents.Idle && idleConfigured, prfDetents.Afterburner && afterburnerConfigured);
+            var idleApplies = idleConfigured && !prfDetents.Idle;
+            var afterburnerApplies = afterburnerConfigured && !prfDetents.Afterburner;
+            var bypassReason = foreignOwner ? ForeignThrottleOwner :
+                prfDetents != default && !idleApplies && !afterburnerApplies && !customDetentsApply
+                    ? PrfDetentOwner : null;
+            if (bypassReason != _throttleBypassReason || prfDetents != _prfDetents)
             {
-                _foreignThrottleBypassActive = foreignThrottleControl;
+                _throttleBypassReason = bypassReason;
+                _prfDetents = prfDetents;
                 if (settings.DebugLogging && _log is not null)
                 {
-                    _log.LogInfo(foreignThrottleControl
-                        ? "Detents bypassed: another mod is controlling throttle"
-                        : "Detents resumed: relative throttle control returned to the game");
+                    _log.LogInfo(bypassReason is not null
+                        ? $"Detents bypassed: {bypassReason}"
+                        : prfDetents != default
+                            ? $"Detents yielded to PauelsRandomFixes: idle={prfDetents.Idle}, afterburner={prfDetents.Afterburner}"
+                            : "Detents resumed: relative throttle control returned");
                 }
             }
-            var airframeAllowsDetents = AirframeAllowsDetents();
-            var compatibleIntegrator = !externalRelativeThrottleIntegrator || externalUsesSignedMapping;
-            var autoHoverEnabled = autoHoverAccessor(aircraft!);
-            var detentsAllowed = airframeAllowsDetents && relativeThrottle && compatibleIntegrator &&
-                                 !autoHoverEnabled && !foreignThrottleControl;
-            var idleApplies = settings.IdleEnabled && _hasAirbrake;
-            var afterburnerApplies = settings.AfterburnerEnabled && _hasAfterburner;
-            var customDetentsApply = CustomDetentsApply();
-
-            var hasLiveDetentCapability = _hasAirbrake || _hasAfterburner || customDetentsApply;
+            var detentsAllowed = _relativeThrottle && !autoHoverEnabled && bypassReason is null &&
+                                 (_boundaries != default || customDetentsApply);
             var sensitivityEnabled = settings.ThrottleSensitivity != 1f &&
                                      RelativeThrottleSensitivity.ShouldApply(
                 settings.Enabled,
-                relativeThrottle,
-                airframeAllowsDetents && hasLiveDetentCapability && !autoHoverEnabled && !foreignThrottleControl,
+                _relativeThrottle,
+                detentsAllowed,
                 controlsEnabled,
                 paused,
                 axisModifierHeld,
-                externalRelativeThrottleIntegrator,
-                _hasEffectiveSimulatedThrottle);
+                !originalRan,
+                _effectiveSimulatedThrottle.HasValue);
             var effectiveSimulatedThrottle = RelativeThrottleSensitivity.Apply(
-                _effectiveSimulatedThrottle,
+                _effectiveSimulatedThrottle.GetValueOrDefault(),
                 simulatedThrottleBefore,
                 rawThrottle,
                 Time.deltaTime,
@@ -349,36 +279,12 @@ internal static class RuntimeController
                 sensitivityEnabled);
             if (sensitivityEnabled)
             {
-                simulatedThrottleAccessor(state) = (float)effectiveSimulatedThrottle;
                 requestedThrottle = (float)SimulatedThrottleMapping.ToPublic(
                     effectiveSimulatedThrottle,
                     simulatedThrottleRange);
-                inputs.throttle = requestedThrottle;
             }
 
-            var interiorHold = _interiorDetents.Update(new InteriorDetentInput(
-                simulationTime,
-                requestedThrottle,
-                effectiveSimulatedThrottle,
-                command,
-                simulatedThrottleRange,
-                enabled: settings.Enabled && detentsAllowed && customDetentsApply,
-                relativeThrottleMode: relativeThrottle,
-                controlsEnabled,
-                paused,
-                axisModifierHeld));
-            if (interiorHold.IsHeld)
-            {
-                requestedThrottle = (float)interiorHold.EffectiveThrottle;
-                inputs.throttle = requestedThrottle;
-            }
-            if (interiorHold.ShouldPinSimulatedThrottle)
-            {
-                effectiveSimulatedThrottle = interiorHold.SimulatedThrottle;
-                simulatedThrottleAccessor(state) = (float)effectiveSimulatedThrottle;
-            }
-
-            var snapshot = _runtime.Update(new DetentRuntimeInput(
+            var observation = new DetentRuntimeInput(
                 simulationTime,
                 requestedThrottle,
                 command,
@@ -388,58 +294,55 @@ internal static class RuntimeController
                 controlsEnabled,
                 paused,
                 axisModifierHeld,
-                relativeThrottle,
-                suspendState: interiorHold.IsHeld));
-            var boundaryHold = ThrottleBoundaryHold.Apply(new ThrottleBoundaryHoldInput(
-                requestedThrottle,
-                effectiveSimulatedThrottle,
-                command,
-                snapshot.IdleState,
-                snapshot.AfterburnerState,
-                _runtime.IdleDetent.Boundary,
-                _runtime.AfterburnerDetent.Boundary,
-                settings.EndpointEpsilon,
-                settings.Enabled && detentsAllowed && !interiorHold.IsHeld,
-                relativeThrottle,
-                simulatedThrottleRange,
-                controlsEnabled,
-                paused,
-                axisModifierHeld,
-                idleApplies,
-                afterburnerApplies));
+                _relativeThrottle,
+                SimulatedThrottle: effectiveSimulatedThrottle,
+                ThrottleRange: simulatedThrottleRange);
+            var interiorHold = _interiorDetents.Update(observation, customDetentsApply);
+            if (interiorHold.IsHeld)
+            {
+                requestedThrottle = (float)interiorHold.EffectiveThrottle;
+                effectiveSimulatedThrottle = interiorHold.SimulatedThrottle;
+                observation = observation with
+                {
+                    Throttle = requestedThrottle,
+                    SimulatedThrottle = effectiveSimulatedThrottle,
+                    SuspendState = true,
+                };
+            }
+
+            var snapshot = _runtime.Update(observation);
+            var boundaryHold = snapshot.BoundaryHold;
             if (boundaryHold.IsHeld)
             {
-                inputs.throttle = (float)boundaryHold.EffectiveThrottle;
-            }
-            if (boundaryHold.ShouldPinSimulatedThrottle)
-            {
+                requestedThrottle = (float)boundaryHold.EffectiveThrottle;
                 effectiveSimulatedThrottle = boundaryHold.SimulatedThrottle;
-                simulatedThrottleAccessor(state) = (float)effectiveSimulatedThrottle;
+            }
+            if (sensitivityEnabled || interiorHold.IsHeld || boundaryHold.IsHeld)
+            {
+                inputs.throttle = requestedThrottle;
+                bindings.SimulatedThrottle(state) = (float)effectiveSimulatedThrottle;
             }
 
             _effectiveSimulatedThrottle = effectiveSimulatedThrottle;
-            _hasEffectiveSimulatedThrottle = true;
-            _indicator = DetentIndicatorPolicy.Evaluate(
-                snapshot,
-                inputs.throttle,
-                _runtime.IdleDetent.Boundary,
-                _runtime.AfterburnerDetent.Boundary,
-                settings.EndpointEpsilon,
-                settings.IdleHoldMilliseconds,
-                settings.AfterburnerHoldMilliseconds,
-                settings.IndicatorEnabled,
-                boundaryHold.IsHeld,
-                idleApplies,
-                afterburnerApplies,
-                settings.IdleHoldReleases,
-                settings.AfterburnerHoldReleases);
-            if (interiorHold.IsHeld)
-            {
-                _indicator = DetentIndicatorPolicy.EvaluateInterior(
+            _indicator = interiorHold.IsHeld
+                ? DetentIndicatorPolicy.EvaluateInterior(
                     interiorHold,
                     settings.CustomAirframe.DryDetentHoldMilliseconds,
-                    settings.IndicatorEnabled);
-            }
+                    settings.IndicatorEnabled)
+                : DetentIndicatorPolicy.Evaluate(
+                    snapshot,
+                    requestedThrottle,
+                    _runtime.IdleDetent.Boundary,
+                    _runtime.AfterburnerDetent.Boundary,
+                    settings.EndpointEpsilon,
+                    settings.IdleHoldMilliseconds,
+                    settings.AfterburnerHoldMilliseconds,
+                    settings.IndicatorEnabled,
+                    boundaryHold.IsHeld,
+                    idleApplies,
+                    afterburnerApplies,
+                    settings.IdleHoldReleases,
+                    settings.AfterburnerHoldReleases);
             _lastObservedFrame = frame;
         }
         catch (Exception exception)
@@ -452,19 +355,18 @@ internal static class RuntimeController
     /// <summary>Covers frames the throttle observer missed: if controls are interrupted, pending holds are cancelled instead of resuming mid-count.</summary>
     public static void ObserveControlFrame(PilotPlayerState state)
     {
-        if (!ReferenceEquals(_localState, state) || _lastObservedFrame == Time.frameCount)
+        if (!ReferenceEquals(_seat.State, state) || _lastObservedFrame == Time.frameCount)
         {
             return;
         }
 
-        var strengthAccessor = RuntimeCompatibility.PilotStrength;
         var controlsInterrupted = !GameManager.flightControlsEnabled ||
                                   Time.timeScale <= 0f ||
-                                  strengthAccessor is not null && strengthAccessor(state) < 0.2f;
+                                  RuntimeCompatibility.Throttle is { } bindings && bindings.Strength(state) < 0.2f;
         if (controlsInterrupted)
         {
             _runtime.CancelPendingHolds();
-            _interiorDetents.CancelPendingHold();
+            _interiorDetents.Reset();
             _indicator = DetentIndicatorSnapshot.Hidden;
         }
     }
@@ -472,7 +374,7 @@ internal static class RuntimeController
     /// <summary>Ignores other pilots' states, so only the local player leaving the seat clears the runtime.</summary>
     public static void ResetIfLocalState(PilotPlayerState state)
     {
-        if (ReferenceEquals(_localState, state))
+        if (ReferenceEquals(_seat.State, state))
         {
             ResetAll("leaving player pilot state");
         }
@@ -481,43 +383,26 @@ internal static class RuntimeController
     /// <summary>Returns every cached aircraft, capability, throttle, and indicator value to its unattached default; the reason is logged only under debug logging.</summary>
     public static void ResetAll(string reason)
     {
-        var shouldLog = !ReferenceEquals(_localState, null) &&
-                        _hasSettings && _settings.DebugLogging && _log is not null;
+        var shouldLog = !ReferenceEquals(_seat.State, null) && _settings.DebugLogging;
         _runtime.ResetLifecycle();
-        _interiorDetents.ResetLifecycle();
-        _localState = null;
-        _localAircraft = null;
-        _localInputs = null;
-        _localCollective = false;
+        _interiorDetents.Reset();
+        _seat = default;
         _activePreset = null;
         _customDryDetentFractions = Array.Empty<double>();
-        _customDisplayRangeKnown = false;
-        _customDisplayStart = 0;
-        _customDisplayEnd = 1;
+        _customDisplayRange = null;
         _airframeId = string.Empty;
         _airframeName = string.Empty;
-        _aircraftCapabilitiesKnown = false;
-        _liveAirbrakeComponentConfirmed = false;
-        _liveSplitAirbrakeConfirmed = false;
-        _liveAfterburnerConfirmed = false;
-        _liveAfterburnerStart = 0f;
-        _liveAfterburnerEnd = 0f;
-        _afterburnerRangeMatchesPreset = false;
-        AfterburnerCandidates.Clear();
-        AfterburnerSamples.Clear();
-        _hasAirbrake = false;
-        _hasAfterburner = false;
-        _capabilityDiscoveryAttempts = 0;
-        _nextCapabilityDiscoveryTime = 0f;
+        ResetAircraftCapabilities();
         _indicator = DetentIndicatorSnapshot.Hidden;
-        _hasEffectiveSimulatedThrottle = false;
-        _effectiveSimulatedThrottle = 0;
+        _effectiveSimulatedThrottle = null;
         _lastObservedFrame = -1;
-        _foreignThrottleBypassActive = false;
+        _throttleBypassReason = null;
+        _prfDetents = default;
         _throttleDevice = ThrottleInputDevice.Unknown;
+        _relativeThrottle = false;
         if (shouldLog)
         {
-            _log!.LogInfo($"Detent state reset: {reason}");
+            _log?.LogInfo($"Detent state reset: {reason}");
         }
     }
 
@@ -534,261 +419,182 @@ internal static class RuntimeController
         return _config.ReadEffective(_airframeId);
     }
 
+    private static void Attach(PilotPlayerState state, Aircraft aircraft, ControlInputs inputs, bool collective)
+    {
+        _seat = (state, aircraft, inputs, collective);
+        _customDisplayRange = null;
+        if (RuntimeCompatibility.TryGetAirframeIdentity(aircraft, out _airframeId, out _airframeName))
+        {
+            _config?.RegisterDetectedAircraft(_airframeId, _airframeName);
+        }
+        _settings = ReadSettings();
+        ResolveAirframePreset();
+        ResetAircraftCapabilities();
+        RefreshLocalCapabilities(aircraft, Time.time);
+        RebuildRuntime(_settings);
+        if (_settings.DebugLogging)
+        {
+            _log?.LogInfo(
+                $"Detents attached to {_airframeName} ({_airframeId}): " +
+                $"allowlisted={_activePreset is not null}, airbrake={_boundaries.Idle.HasValue}, afterburner={_boundaries.Afterburner.HasValue}, " +
+                $"customDetents={_customDryDetentFractions.Length}, throttleDevice={_throttleDevice}, " +
+                $"throttleUseNegative={PlayerSettings.throttleUseNegative}");
+        }
+    }
+
     private static void EnsureSettings(EffectiveSettings settings)
     {
-        if (_hasSettings && _settings.Equals(settings))
+        if (_settings.Equals(settings))
         {
             return;
         }
 
-        var customAirframeChanged = !_hasSettings ||
-                                    !_settings.CustomAirframe.Equals(settings.CustomAirframe);
-        var timingChanged = !_hasSettings ||
-                            _settings.IdleHoldMilliseconds != settings.IdleHoldMilliseconds ||
-                            _settings.AfterburnerHoldMilliseconds != settings.AfterburnerHoldMilliseconds ||
-                            _settings.IdleHoldReleases != settings.IdleHoldReleases ||
-                            _settings.AfterburnerHoldReleases != settings.AfterburnerHoldReleases ||
-                            _settings.IdleDoubleTapMilliseconds != settings.IdleDoubleTapMilliseconds ||
-                            _settings.AfterburnerDoubleTapMilliseconds != settings.AfterburnerDoubleTapMilliseconds ||
-                            !_settings.EndpointEpsilon.Equals(settings.EndpointEpsilon) ||
-                            !_settings.ResetHysteresis.Equals(settings.ResetHysteresis);
-        var interiorTimingChanged = !_hasSettings ||
-                                    !_settings.EndpointEpsilon.Equals(settings.EndpointEpsilon) ||
-                                    !_settings.ResetHysteresis.Equals(settings.ResetHysteresis);
+        var customAirframeChanged = _settings.CustomAirframe != settings.CustomAirframe;
         _settings = settings;
-        _hasSettings = true;
-        if (customAirframeChanged && !ReferenceEquals(_localAircraft, null))
+        if (customAirframeChanged)
         {
             ResolveAirframePreset();
             ResetAircraftCapabilities();
             _nextCapabilityDiscoveryTime = Time.time + CapabilityDiscoveryRetrySeconds;
-            RefreshApplicableCapabilities();
             RebuildRuntime(settings);
             return;
         }
 
-        if (timingChanged)
-        {
-            _runtime.Reconfigure(
-                settings.IdleHoldMilliseconds,
-                settings.AfterburnerHoldMilliseconds,
-                settings.EndpointEpsilon,
-                settings.ResetHysteresis,
-                settings.IdleDoubleTapMilliseconds,
-                settings.AfterburnerDoubleTapMilliseconds,
-                settings.IdleHoldReleases,
-                settings.AfterburnerHoldReleases);
-        }
-
-        if (interiorTimingChanged)
-        {
-            _interiorDetents.Reconfigure(settings.EndpointEpsilon, settings.ResetHysteresis);
-        }
-
-        RefreshApplicableCapabilities();
+        _runtime.Reconfigure(
+            settings.IdleHoldMilliseconds,
+            settings.AfterburnerHoldMilliseconds,
+            settings.EndpointEpsilon,
+            settings.ResetHysteresis,
+            settings.IdleDoubleTapMilliseconds,
+            settings.AfterburnerDoubleTapMilliseconds,
+            settings.IdleHoldReleases,
+            settings.AfterburnerHoldReleases);
+        _interiorDetents.Reconfigure(settings.EndpointEpsilon, settings.ResetHysteresis);
     }
 
     private static void RebuildRuntime(EffectiveSettings settings)
     {
-        var idleBoundary = _activePreset?.IdleAirbrakeBoundary ?? 0f;
-        var afterburnerBoundary = AfterburnerCompatibility.ResolveDetentBoundary(
-            _activePreset,
-            _afterburnerRangeMatchesPreset,
-            _liveAfterburnerStart);
         _runtime = new DetentRuntime(
             settings.IdleHoldMilliseconds,
             settings.AfterburnerHoldMilliseconds,
             settings.EndpointEpsilon,
             settings.ResetHysteresis,
-            idleBoundary,
-            afterburnerBoundary,
+            _boundaries.Idle ?? _activePreset?.IdleAirbrakeBoundary ?? 0f,
+            _boundaries.Afterburner ?? _activePreset?.AfterburnerDetentBoundary ?? 1f,
             settings.IdleDoubleTapMilliseconds,
             settings.AfterburnerDoubleTapMilliseconds,
             settings.IdleHoldReleases,
             settings.AfterburnerHoldReleases);
         _interiorDetents = new InteriorDetentRuntime(
-            _customDisplayRangeKnown ? _customDryDetentFractions : Array.Empty<double>(),
-            _customDisplayStart,
-            _customDisplayEnd,
+            _customDisplayRange.HasValue ? _customDryDetentFractions : Array.Empty<double>(),
+            _customDisplayRange?.Start ?? 0,
+            _customDisplayRange?.End ?? 1,
             settings.CustomAirframe.DryDetentHoldMilliseconds,
             settings.EndpointEpsilon,
             settings.ResetHysteresis);
         _lastObservedFrame = -1;
         _indicator = DetentIndicatorSnapshot.Hidden;
-        _hasEffectiveSimulatedThrottle = false;
-        if (!ReferenceEquals(_localAircraft, null) && !ReferenceEquals(_localInputs, null))
-        {
-            _runtime.ObserveContext(_localAircraft, _localInputs);
-        }
-    }
-
-    private static void ResolveAirframeIdentity(Aircraft aircraft)
-    {
-        _airframeId = string.Empty;
-        _airframeName = string.Empty;
-        if (!RuntimeCompatibility.TryGetAirframeIdentity(aircraft, out _airframeId, out _airframeName))
-        {
-            return;
-        }
-
-        _config?.RegisterDetectedAircraft(_airframeId, _airframeName);
+        _effectiveSimulatedThrottle = null;
     }
 
     private static void ResolveAirframePreset()
     {
-        _activePreset = null;
         AirframePresetCatalog.TryGet(_airframeId, _settings.CustomAirframe, out _activePreset!);
-        _customDryDetentFractions = Array.Empty<double>();
-        if (_settings.CustomAirframe.Matches(_airframeId) &&
-            _settings.CustomAirframe.TryGetDryDetentFractions(out var fractions))
-        {
-            _customDryDetentFractions = fractions;
-        }
+        _customDryDetentFractions = _settings.CustomAirframe.Matches(_airframeId) &&
+            _settings.CustomAirframe.TryGetDryDetentFractions(out var fractions) ? fractions : Array.Empty<double>();
     }
-
-    /// <summary>Preset-level eligibility only; live component confirmation is tracked separately in the capability flags.</summary>
-    private static bool AirframeAllowsDetents() =>
-        !_localCollective &&
-        (AirframePresetCatalog.SupportsDetents(_activePreset, runtimeCollective: false) ||
-         CustomDetentsApply());
 
     private static bool CustomDetentsApply() =>
-        _customDisplayRangeKnown && _customDryDetentFractions.Length > 0;
-
-    private static void RefreshApplicableCapabilities()
-    {
-        var airbrakeConfirmed = _activePreset?.AirbrakePath switch
-        {
-            AirbrakePath.Component => _liveAirbrakeComponentConfirmed,
-            AirbrakePath.Split => _liveSplitAirbrakeConfirmed,
-            _ => false,
-        };
-        _hasAirbrake = AirframePresetCatalog.CanGate(
-            _activePreset,
-            AirframeFeature.Airbrake,
-            _localCollective,
-            airbrakeConfirmed);
-        _afterburnerRangeMatchesPreset = _liveAfterburnerConfirmed &&
-                                         AirframePresetCatalog.AfterburnerRangeMatches(
-                                             _activePreset,
-                                             _liveAfterburnerStart,
-                                             _liveAfterburnerEnd);
-        _hasAfterburner = AirframePresetCatalog.CanGate(
-            _activePreset,
-            AirframeFeature.Afterburner,
-            _localCollective,
-            _afterburnerRangeMatchesPreset);
-        _idleGateActive = _throttleObserverActive && _hasAirbrake;
-        _afterburnerGateActive = _throttleObserverActive && _hasAfterburner;
-        _aircraftCapabilitiesKnown = _hasSettings &&
-            (_activePreset is null
-                ? CustomDetentsApply()
-                : RuntimeReadinessPolicy.AreEnabledCapabilitiesKnown(
-                    hasPreset: true,
-                    _settings.IdleEnabled,
-                    _settings.AfterburnerEnabled,
-                    _activePreset.HasAirbrake,
-                    _activePreset.HasAfterburner,
-                    airbrakeConfirmed,
-                    _afterburnerRangeMatchesPreset));
-    }
+        AirframePresetCatalog.AllowsNonCollectiveDetents(_activePreset, _seat.Collective) &&
+        _customDisplayRange.HasValue && _customDryDetentFractions.Length > 0;
 
     private static void ResetAircraftCapabilities()
     {
-        _liveAirbrakeComponentConfirmed = false;
-        _liveSplitAirbrakeConfirmed = false;
-        _liveAfterburnerConfirmed = false;
-        _liveAfterburnerStart = 0f;
-        _liveAfterburnerEnd = 0f;
-        _afterburnerRangeMatchesPreset = false;
-        AfterburnerCandidates.Clear();
-        AfterburnerSamples.Clear();
+        _boundaries = default;
+        _gaugeEndpoints = null;
         _capabilityDiscoveryAttempts = 0;
         _nextCapabilityDiscoveryTime = 0f;
     }
 
-    private static bool NeedsCapabilityDiscovery() =>
-        _activePreset is not null &&
-        !_activePreset.Collective &&
-        !_localCollective &&
-        (_activePreset.HasAirbrake && !_hasAirbrake ||
-         _activePreset.HasAfterburner && !_hasAfterburner);
-
-    /// <summary>Confirms preset capabilities only on components whose owner is the selected local aircraft.</summary>
-    private static void DiscoverLocalCapabilities(Aircraft aircraft)
+    private static bool RefreshLocalCapabilities(Aircraft aircraft, float time)
     {
-        if (_activePreset is null || _activePreset.Collective || _localCollective)
+        if (_capabilityDiscoveryAttempts >= MaxCapabilityDiscoveryAttempts || time < _nextCapabilityDiscoveryTime ||
+            !AirframePresetCatalog.AllowsNonCollectiveDetents(_activePreset, _seat.Collective))
         {
-            return;
+            return false;
+        }
+        var preset = _activePreset;
+        var needsGauge = preset is null && !_gaugeEndpoints.HasValue;
+        if (needsGauge
+            ? _airframeId.Length == 0 || _settings.CustomAirframe.Matches(_airframeId)
+            : !(ExpectsAirbrake && !_boundaries.Idle.HasValue || ExpectsAfterburner && !_boundaries.Afterburner.HasValue))
+        {
+            return false;
         }
 
+        var priorBoundaries = _boundaries;
         _capabilityDiscoveryAttempts++;
+        _nextCapabilityDiscoveryTime = time + CapabilityDiscoveryRetrySeconds;
+        if (needsGauge)
+        {
+            try
+            {
+                _gaugeEndpoints = ThrottleGaugeData.ReadEndpointHints(aircraft);
+            }
+            catch (Exception exception)
+            {
+                LogFailureOnce("Local throttle gauge discovery", exception);
+            }
+        }
+
+        var gaugeAirbrake = _gaugeEndpoints?.Airbrake == true;
+        var gaugeAfterburner = _gaugeEndpoints?.Afterburner;
         var ownedAirbrakes = 0;
         var ownedSplitSurfaces = 0;
         var ownedNozzles = 0;
         try
         {
-            if (_activePreset.AirbrakePath == AirbrakePath.Component)
+            if ((preset?.AirbrakePath == AirbrakePath.Component || gaugeAirbrake) &&
+                RuntimeCompatibility.AirbrakeSerializedAircraft is { } serializedOwner &&
+                RuntimeCompatibility.AirbrakeAttachedAircraft is { } attachedOwner)
             {
-                var serializedAircraft = RuntimeCompatibility.AirbrakeSerializedAircraft;
-                var attachedAircraft = RuntimeCompatibility.AirbrakeAttachedAircraft;
-                if (serializedAircraft is not null && attachedAircraft is not null)
-                {
-                    foreach (var airbrake in Resources.FindObjectsOfTypeAll<Airbrake>())
-                    {
-                        if (ReferenceEquals(serializedAircraft(airbrake), aircraft) ||
-                            ReferenceEquals(attachedAircraft(airbrake), aircraft))
-                        {
-                            ownedAirbrakes++;
-                        }
-                    }
-
-                    _liveAirbrakeComponentConfirmed = ownedAirbrakes > 0;
-                }
+                ownedAirbrakes = Resources.FindObjectsOfTypeAll<Airbrake>().Count(brake =>
+                    ReferenceEquals(serializedOwner(brake), aircraft) || ReferenceEquals(attachedOwner(brake), aircraft));
             }
-            else if (_activePreset.AirbrakePath == AirbrakePath.Split)
+            if ((preset?.AirbrakePath == AirbrakePath.Split || gaugeAirbrake && ownedAirbrakes == 0) &&
+                RuntimeCompatibility.ControlSurfaceAircraft is { } surfaceOwner &&
+                RuntimeCompatibility.ControlSurfaceMaxSplit is { } maxSplit)
             {
-                var aircraftAccessor = RuntimeCompatibility.ControlSurfaceAircraft;
-                var maxSplitAccessor = RuntimeCompatibility.ControlSurfaceMaxSplit;
-                if (aircraftAccessor is not null && maxSplitAccessor is not null)
-                {
-                    foreach (var surface in Resources.FindObjectsOfTypeAll<ControlSurface>())
-                    {
-                        if (ReferenceEquals(aircraftAccessor(surface), aircraft) &&
-                            maxSplitAccessor(surface) > 0f)
-                        {
-                            ownedSplitSurfaces++;
-                        }
-                    }
-
-                    _liveSplitAirbrakeConfirmed = ownedSplitSurfaces > 0;
-                }
+                ownedSplitSurfaces = Resources.FindObjectsOfTypeAll<ControlSurface>().Count(surface =>
+                    ReferenceEquals(surfaceOwner(surface), aircraft) && maxSplit(surface) > 0f);
             }
+            _boundaries.Idle = AirframePresetCatalog.ResolveIdleBoundary(preset, gaugeAirbrake,
+                ownedAirbrakes, ownedSplitSurfaces);
         }
         catch (Exception exception)
         {
             LogFailureOnce("Local airbrake discovery", exception);
         }
 
-        if (_activePreset.HasAfterburner)
+        if ((preset?.HasAfterburner == true || gaugeAfterburner.HasValue) &&
+            RuntimeCompatibility.JetNozzleAircraft is { } nozzleOwner)
         {
             try
             {
-                var aircraftAccessor = RuntimeCompatibility.JetNozzleAircraft;
-                if (aircraftAccessor is not null)
+                var samples = new List<IReadOnlyList<AfterburnerRangeSample>?>();
+                foreach (var nozzle in Resources.FindObjectsOfTypeAll<JetNozzle>())
                 {
-                    AfterburnerCandidates.Clear();
-                    foreach (var nozzle in Resources.FindObjectsOfTypeAll<JetNozzle>())
+                    if (nozzle != null && ReferenceEquals(nozzleOwner(nozzle), aircraft))
                     {
-                        if (ReferenceEquals(aircraftAccessor(nozzle), aircraft))
-                        {
-                            AfterburnerCandidates.Add(nozzle);
-                            ownedNozzles++;
-                        }
+                        samples.Add(RuntimeCompatibility.ReadAfterburnerRanges(nozzle));
                     }
-
-                    RefreshAfterburnerSamples();
                 }
+                ownedNozzles = samples.Count;
+                _boundaries.Afterburner = preset is null
+                    ? AfterburnerCompatibility.InferDetentBoundary(gaugeAfterburner!.Value, samples)
+                    : (AfterburnerCompatibility.TryAggregatePinnedRanges(preset, samples, out var start, out _)
+                        ? AfterburnerCompatibility.ResolveDetentBoundary(preset, true, start)
+                        : null);
             }
             catch (Exception exception)
             {
@@ -796,66 +602,22 @@ internal static class RuntimeController
             }
         }
 
-        if (_hasSettings && _settings.DebugLogging && _log is not null)
+        if (_settings.DebugLogging && _log is not null)
         {
             _log.LogInfo(
                 $"Capability scan {_capabilityDiscoveryAttempts}/{MaxCapabilityDiscoveryAttempts} for {_airframeId}: " +
                 $"airbrakes={ownedAirbrakes}, splitSurfaces={ownedSplitSurfaces}, nozzles={ownedNozzles}, " +
-                $"afterburnerAggregateConfirmed={_liveAfterburnerConfirmed}");
+                $"afterburnerAggregateConfirmed={_boundaries.Afterburner.HasValue}");
         }
-    }
-
-    private static void RefreshAfterburnerSamples()
-    {
-        for (var index = AfterburnerCandidates.Count - 1; index >= 0; index--)
-        {
-            if (!IsLiveUnityObject(AfterburnerCandidates[index]))
-            {
-                AfterburnerCandidates.RemoveAt(index);
-            }
-        }
-
-        AfterburnerSamples.Clear();
-        foreach (var nozzle in AfterburnerCandidates)
-        {
-            if (!RuntimeCompatibility.TryGetAfterburnerCapability(nozzle, out var hasAfterburner))
-            {
-                AfterburnerSamples.Add(new AfterburnerNozzleSample(
-                    capabilityReadable: false,
-                    hasAfterburner: false,
-                    rangesReadable: false,
-                    ranges: Array.Empty<AfterburnerRangeSample>()));
-                continue;
-            }
-
-            var ranges = new List<AfterburnerThrottleRange>();
-            var rangesReadable = RuntimeCompatibility.TryGetAfterburnerThrottleRanges(nozzle, ranges);
-            var rangeSamples = new List<AfterburnerRangeSample>(ranges.Count);
-            foreach (var range in ranges)
-            {
-                rangeSamples.Add(new AfterburnerRangeSample(range.Start, range.End));
-            }
-
-            AfterburnerSamples.Add(new AfterburnerNozzleSample(
-                capabilityReadable: true,
-                hasAfterburner,
-                rangesReadable,
-                rangeSamples));
-        }
-
-        _liveAfterburnerConfirmed = AfterburnerCompatibility.TryAggregatePinnedRanges(
-            _activePreset,
-            AfterburnerSamples,
-            out _liveAfterburnerStart,
-            out _liveAfterburnerEnd);
+        return priorBoundaries != _boundaries;
     }
 
     /// <summary>Keeps the last device on frames without Throttle input, so releasing a key does not drop a hold; a failure reads as Unknown, which stays vanilla.</summary>
-    private static ThrottleInputDevice LatchThrottleDevice(Player player)
+    private static ThrottleInputDevice LatchThrottleDevice(Player player, bool usePrfPrecedence)
     {
         try
         {
-            return ActiveThrottleDevice(player) ?? _throttleDevice;
+            return ActiveThrottleDevice(player, usePrfPrecedence) ?? _throttleDevice;
         }
         catch (Exception exception)
         {
@@ -865,8 +627,7 @@ internal static class RuntimeController
     }
 
     // Rewired returns a cached per-frame list, and indexing it avoids an enumerator allocation.
-    // Any axis source wins over a key held at the same time, because pinning would fight a lever.
-    private static ThrottleInputDevice? ActiveThrottleDevice(Player player)
+    private static ThrottleInputDevice? ActiveThrottleDevice(Player player, bool usePrfPrecedence)
     {
         var sources = player.GetCurrentInputSources("Throttle");
         if (sources is null || sources.Count == 0)
@@ -874,17 +635,37 @@ internal static class RuntimeController
             return null;
         }
 
+        ThrottleInputDevice? device = null;
         for (var index = 0; index < sources.Count; index++)
         {
             var source = sources[index];
-            if (source.controllerType != ControllerType.Keyboard &&
-                source.actionElementMap?.elementType != ControllerElementType.Button)
+            var map = source.actionElementMap;
+            if (!usePrfPrecedence)
             {
-                return ThrottleInputDevice.Analog;
+                if (source.controllerType != ControllerType.Keyboard && map?.elementType != ControllerElementType.Button)
+                {
+                    return ThrottleInputDevice.Analog;
+                }
+                device = ThrottleInputDevice.Digital;
+            }
+            else if (map is not null)
+            {
+                if (map.ShowInField(AxisRange.Positive) || map.ShowInField(AxisRange.Negative))
+                {
+                    if (map.elementType == ControllerElementType.Button)
+                    {
+                        return ThrottleInputDevice.Digital;
+                    }
+                    device = ThrottleInputDevice.SplitAnalog;
+                }
+                else if (map.ShowInField(AxisRange.Full))
+                {
+                    device ??= ThrottleInputDevice.Analog;
+                }
             }
         }
 
-        return ThrottleInputDevice.Digital;
+        return device;
     }
 
     private static bool IsLiveUnityObject(object? value) =>

@@ -16,29 +16,14 @@ public enum EndpointDetentState
 }
 
 /// <summary>Inputs to one endpoint detent. Time is simulation time, in seconds.</summary>
-public readonly struct EndpointDetentInput
-{
-    public EndpointDetentInput(
-        double simulationTime,
-        double throttle,
-        ThrottleCommand command,
-        bool controlsEnabled = true,
-        bool paused = false,
-        bool cancelHold = false,
-        bool enabled = true)
-    {
-        (SimulationTime, Throttle, Command, ControlsEnabled, Paused, CancelHold, Enabled) =
-            (simulationTime, throttle, command, controlsEnabled, paused, cancelHold, enabled);
-    }
-
-    public double SimulationTime { get; }
-    public double Throttle { get; }
-    public ThrottleCommand Command { get; }
-    public bool ControlsEnabled { get; }
-    public bool Paused { get; }
-    public bool CancelHold { get; }
-    public bool Enabled { get; }
-}
+public readonly record struct EndpointDetentInput(
+    double SimulationTime,
+    double Throttle,
+    ThrottleCommand Command,
+    bool ControlsEnabled = true,
+    bool Paused = false,
+    bool CancelHold = false,
+    bool Enabled = true);
 
 /// <summary>
 /// Pure state machine for one virtual endpoint detent.
@@ -52,12 +37,11 @@ public sealed class EndpointDetent
     private double _resetHysteresis;
     private double _holdDurationSeconds;
     private double _doubleTapWindowSeconds;
-    private bool _holdReleases = true;
+    private bool _holdReleases;
     private double _tapReleaseTime = double.NaN;
     private EndpointDetentState _state = EndpointDetentState.Locked;
     private double _elapsedSeconds;
     private double _lastSimulationTime;
-    private bool _hasLastSimulationTime;
     private bool _wasDisabled;
 
     public EndpointDetent(
@@ -84,15 +68,9 @@ public sealed class EndpointDetent
         bool holdReleases = true)
     {
         ValidateBoundary(boundary);
-        ValidateConfiguration(endpointEpsilon, resetHysteresis);
-
         _direction = direction;
         _boundary = boundary;
-        _holdDurationSeconds = Math.Max(0, holdDurationSeconds);
-        _doubleTapWindowSeconds = Math.Max(0, doubleTapWindowSeconds);
-        _holdReleases = holdReleases;
-        _endpointEpsilon = endpointEpsilon;
-        _resetHysteresis = resetHysteresis;
+        Reconfigure(holdDurationSeconds, endpointEpsilon, resetHysteresis, doubleTapWindowSeconds, holdReleases);
     }
 
     public double Boundary => _boundary;
@@ -142,7 +120,6 @@ public sealed class EndpointDetent
             // Disabled detents are deliberately transparent to vanilla behavior.
             _state = EndpointDetentState.Unlocked;
             _elapsedSeconds = 0;
-            _hasLastSimulationTime = false;
             _wasDisabled = true;
             return _state;
         }
@@ -206,19 +183,10 @@ public sealed class EndpointDetent
 
             _state = EndpointDetentState.Holding;
             _elapsedSeconds = 0;
-            _lastSimulationTime = input.SimulationTime;
-            _hasLastSimulationTime = true;
         }
         else
         {
-            if (!_hasLastSimulationTime)
-            {
-                _lastSimulationTime = input.SimulationTime;
-                _hasLastSimulationTime = true;
-            }
-
             double delta = input.SimulationTime - _lastSimulationTime;
-            _lastSimulationTime = input.SimulationTime;
             if (delta > 0)
             {
                 // The input is sampled at the current simulation time. Once the
@@ -227,6 +195,7 @@ public sealed class EndpointDetent
                 _elapsedSeconds += delta;
             }
         }
+        _lastSimulationTime = input.SimulationTime;
 
         // Simulation timestamps are commonly single-precision Unity values; the tiny
         // tolerance makes an exact configured dwell deterministic at its boundary.
@@ -246,8 +215,6 @@ public sealed class EndpointDetent
         _state = EndpointDetentState.Locked;
         _tapReleaseTime = double.NaN;
         _elapsedSeconds = 0;
-        _lastSimulationTime = 0;
-        _hasLastSimulationTime = false;
     }
 
     /// <summary>Clears a pending hold or an armed double tap, keeping an unlocked latch.</summary>

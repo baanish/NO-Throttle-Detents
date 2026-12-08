@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Restores detents with PauelsRandomFixes' `ThrottleInputFix`.
+- Adds detents for relative analog throttle axes.
+- Detects airbrake and afterburner detents on eligible add-on aircraft without presets.
+
 ## 0.6.0
 
 - Adds an optional double tap at each end. With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a second tap within `DoubleTapMilliseconds` of letting go of the first goes straight into afterburner or the airbrake. Both are off by default. The window defaults to 200 ms, with a range of 50 to 500 ms.

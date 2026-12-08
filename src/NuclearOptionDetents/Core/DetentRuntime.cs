@@ -2,67 +2,34 @@ using System;
 
 namespace NuclearOptionDetents.Core;
 
-/// <summary>One local-player throttle observation consumed by both detents.</summary>
-public readonly struct DetentRuntimeInput
+/// <summary>One local-player throttle observation consumed by the dry and endpoint detents.</summary>
+public readonly record struct DetentRuntimeInput(
+    double SimulationTime,
+    double Throttle,
+    ThrottleCommand Command,
+    bool MasterEnabled = true,
+    bool IdleEnabled = true,
+    bool AfterburnerEnabled = true,
+    bool ControlsEnabled = true,
+    bool Paused = false,
+    bool AxisModifierHeld = false,
+    bool RelativeThrottleMode = true,
+    bool SuspendState = false,
+    double SimulatedThrottle = 0,
+    SimulatedThrottleRange ThrottleRange = SimulatedThrottleRange.NegativeOneToOne)
 {
-    public DetentRuntimeInput(
-        double simulationTime,
-        double throttle,
-        ThrottleCommand command,
-        bool masterEnabled = true,
-        bool idleEnabled = true,
-        bool afterburnerEnabled = true,
-        bool controlsEnabled = true,
-        bool paused = false,
-        bool axisModifierHeld = false,
-        bool relativeThrottleMode = true,
-        bool suspendState = false)
-    {
-        (SimulationTime, Throttle, Command, MasterEnabled, IdleEnabled,
-            AfterburnerEnabled, ControlsEnabled, Paused, AxisModifierHeld, RelativeThrottleMode, SuspendState) =
-            (simulationTime, throttle, command, masterEnabled, idleEnabled,
-                afterburnerEnabled, controlsEnabled, paused, axisModifierHeld, relativeThrottleMode, suspendState);
-    }
-
-    public double SimulationTime { get; }
-    public double Throttle { get; }
-    public ThrottleCommand Command { get; }
-    public bool MasterEnabled { get; }
-    public bool IdleEnabled { get; }
-    public bool AfterburnerEnabled { get; }
-    public bool ControlsEnabled { get; }
-    public bool Paused { get; }
-    public bool AxisModifierHeld { get; }
-    public bool RelativeThrottleMode { get; }
-    public bool SuspendState { get; }
+    internal bool IsBypassed => !MasterEnabled || !RelativeThrottleMode;
+    internal bool CanHold => !IsBypassed && ControlsEnabled && !Paused && !AxisModifierHeld && !SuspendState;
 }
 
 /// <summary>Read-only result of one coordinated detent update.</summary>
-public readonly struct DetentRuntimeSnapshot
-{
-    internal DetentRuntimeSnapshot(
-        bool bypassed,
-        EndpointDetentState idleState,
-        double idleElapsedSeconds,
-        bool airbrakeInhibited,
-        EndpointDetentState afterburnerState,
-        double afterburnerElapsedSeconds,
-        bool afterburnerUnlocked)
-    {
-        (IsBypassed, IdleState, IdleElapsedSeconds, AirbrakeInhibited,
-            AfterburnerState, AfterburnerElapsedSeconds, AfterburnerUnlocked) =
-            (bypassed, idleState, idleElapsedSeconds, airbrakeInhibited,
-                afterburnerState, afterburnerElapsedSeconds, afterburnerUnlocked);
-    }
-
-    public bool IsBypassed { get; }
-    public EndpointDetentState IdleState { get; }
-    public double IdleElapsedSeconds { get; }
-    public bool AirbrakeInhibited { get; }
-    public EndpointDetentState AfterburnerState { get; }
-    public double AfterburnerElapsedSeconds { get; }
-    public bool AfterburnerUnlocked { get; }
-}
+public readonly record struct DetentRuntimeSnapshot(
+    bool IsBypassed,
+    EndpointDetentState IdleState,
+    double IdleElapsedSeconds,
+    EndpointDetentState AfterburnerState,
+    double AfterburnerElapsedSeconds,
+    ThrottleBoundaryHoldResult BoundaryHold = default);
 
 /// <summary>
 /// Pure coordination for the independent lower and upper endpoint detents.
@@ -70,9 +37,6 @@ public readonly struct DetentRuntimeSnapshot
 /// </summary>
 public sealed class DetentRuntime
 {
-    private bool _hasContext;
-    private object? _aircraft;
-    private object? _controls;
     private DetentRuntimeSnapshot _snapshot;
 
     public DetentRuntime(
@@ -103,7 +67,7 @@ public sealed class DetentRuntime
             resetHysteresis,
             Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
             afterburnerHoldReleases);
-        _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
+        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     public EndpointDetent IdleDetent { get; }
@@ -114,94 +78,31 @@ public sealed class DetentRuntime
     {
         IdleDetent.Reset();
         AfterburnerDetent.Reset();
-        _hasContext = false;
-        _aircraft = null;
-        _controls = null;
-        _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-    }
-
-    /// <summary>Reset if either reference no longer identifies the same local control path.</summary>
-    public void ObserveContext(object? aircraft, object? controls)
-    {
-        if (!_hasContext)
-        {
-            _hasContext = true;
-            _aircraft = aircraft;
-            _controls = controls;
-            return;
-        }
-
-        if (!ReferenceEquals(_aircraft, aircraft) || !ReferenceEquals(_controls, controls))
-        {
-            IdleDetent.Reset();
-            AfterburnerDetent.Reset();
-            _aircraft = aircraft;
-            _controls = controls;
-            _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-        }
+        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     public DetentRuntimeSnapshot Update(in DetentRuntimeInput input)
     {
-        bool bypassed = !input.MasterEnabled || !input.RelativeThrottleMode;
-        if (bypassed)
+        var bypassed = input.IsBypassed;
+        if (!input.SuspendState || bypassed)
         {
-            IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command, enabled: false));
-            AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command, enabled: false));
-            _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-            return _snapshot;
+            var command = input.AxisModifierHeld ? ThrottleCommand.Neutral : input.Command;
+            IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, command,
+                input.ControlsEnabled, input.Paused, input.AxisModifierHeld, !bypassed && input.IdleEnabled));
+            AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, command,
+                input.ControlsEnabled, input.Paused, input.AxisModifierHeld, !bypassed && input.AfterburnerEnabled));
         }
 
-        if (input.SuspendState)
-        {
-            _snapshot = CreateSnapshot(
-                bypassed: false,
-                airbrakeInhibited: false,
-                afterburnerUnlocked: true);
-            return _snapshot;
-        }
-
-        var command = input.AxisModifierHeld ? ThrottleCommand.Neutral : input.Command;
-        IdleDetent.Update(new EndpointDetentInput(
-            input.SimulationTime,
-            input.Throttle,
-            command,
-            input.ControlsEnabled,
-            input.Paused,
-            input.AxisModifierHeld,
-            input.IdleEnabled));
-        AfterburnerDetent.Update(new EndpointDetentInput(
-            input.SimulationTime,
-            input.Throttle,
-            command,
-            input.ControlsEnabled,
-            input.Paused,
-            input.AxisModifierHeld,
-            input.AfterburnerEnabled));
-
-        bool commonInterruption = !input.ControlsEnabled || input.Paused || input.AxisModifierHeld;
-        bool lowerInterrupted = commonInterruption ||
-                                ThrottleCommands.IsOppositeDirection(input.Command, DetentDirection.Lower);
-        bool upperInterrupted = commonInterruption ||
-                                ThrottleCommands.IsOppositeDirection(input.Command, DetentDirection.Upper);
-        bool atLowerEndpoint = IdleDetent.IsAtEndpoint(input.Throttle);
-        bool airbrakeInhibited = input.IdleEnabled && !lowerInterrupted &&
-                                 !IdleDetent.IsUnlocked && atLowerEndpoint;
-        _snapshot = CreateSnapshot(
-            bypassed: false,
-            airbrakeInhibited: airbrakeInhibited,
-            afterburnerUnlocked: !input.AfterburnerEnabled || upperInterrupted || AfterburnerDetent.IsUnlocked);
-        return _snapshot;
+        return _snapshot = CreateSnapshot(bypassed, ThrottleBoundaryHold.Apply(input,
+            IdleDetent.State, AfterburnerDetent.State, IdleDetent.Boundary, AfterburnerDetent.Boundary,
+            IdleDetent.EndpointEpsilon));
     }
 
     public void CancelPendingHolds()
     {
         IdleDetent.CancelPendingHold();
         AfterburnerDetent.CancelPendingHold();
-        _snapshot = CreateSnapshot(
-            _snapshot.IsBypassed,
-            airbrakeInhibited: false,
-            afterburnerUnlocked: true);
+        _snapshot = CreateSnapshot(_snapshot.IsBypassed);
     }
 
     public void RetargetAfterburnerBoundary(double boundary) =>
@@ -230,22 +131,9 @@ public sealed class DetentRuntime
             resetHysteresis,
             Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
             afterburnerHoldReleases);
-        _snapshot = CreateSnapshot(
-            _snapshot.IsBypassed,
-            _snapshot.AirbrakeInhibited,
-            _snapshot.AfterburnerUnlocked);
     }
 
-    private DetentRuntimeSnapshot CreateSnapshot(
-        bool bypassed,
-        bool airbrakeInhibited,
-        bool afterburnerUnlocked) =>
-        new(
-            bypassed,
-            IdleDetent.State,
-            IdleDetent.ElapsedHoldSeconds,
-            airbrakeInhibited,
-            AfterburnerDetent.State,
-            AfterburnerDetent.ElapsedHoldSeconds,
-            afterburnerUnlocked);
+    private DetentRuntimeSnapshot CreateSnapshot(bool bypassed, ThrottleBoundaryHoldResult boundaryHold = default) =>
+        new(bypassed, IdleDetent.State, IdleDetent.ElapsedHoldSeconds,
+            AfterburnerDetent.State, AfterburnerDetent.ElapsedHoldSeconds, boundaryHold);
 }

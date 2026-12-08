@@ -11,20 +11,20 @@ public enum ThrottleCommand
 /// <summary>Converts Rewired's raw Increase/Decrease input into detent intent.</summary>
 public static class ThrottleCommands
 {
-    /// <summary>
-    /// The game's own throttle input deadzone, compared as a float like the game does. Detents only run for
-    /// keys and buttons, which read 0 or +-1, so no separate command threshold is needed.
-    /// </summary>
+    /// <summary>The game's own throttle input deadzone.</summary>
     public const float VanillaInputDeadzone = 0.1f;
 
-    public static ThrottleCommand FromRawAxis(double rawAxis, bool reverseDirection = false)
+    public static ThrottleCommand FromRawAxis(double rawAxis, bool reverseDirection = false) =>
+        FromRawAxis(rawAxis, reverseDirection, VanillaInputDeadzone);
+
+    internal static ThrottleCommand FromRawAxis(double rawAxis, bool reverseDirection, float deadzone)
     {
-        if (rawAxis > VanillaInputDeadzone)
+        if (rawAxis > deadzone)
         {
             return reverseDirection ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
         }
 
-        if (rawAxis < -VanillaInputDeadzone)
+        if (rawAxis < -deadzone)
         {
             return reverseDirection ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
         }
