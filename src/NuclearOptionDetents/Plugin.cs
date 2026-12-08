@@ -21,7 +21,6 @@ public sealed class Plugin : BaseUnityPlugin
     private RuntimeController? _runtime;
     private DetentHudIndicator? _hudIndicator;
     private NetworkValidationObserver? _networkValidation;
-    private bool _hudFailureLogged;
 
     /// <summary>Config, patches, and HUD are installed independently: a HUD failure logs once and leaves the detents running.</summary>
     private void Awake()
@@ -39,7 +38,6 @@ public sealed class Plugin : BaseUnityPlugin
         catch (Exception exception)
         {
             _hudIndicator = null;
-            _hudFailureLogged = true;
             Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
         }
         SceneManager.activeSceneChanged += HandleActiveSceneChanged;
@@ -86,11 +84,7 @@ public sealed class Plugin : BaseUnityPlugin
         {
             _hudIndicator?.Reset();
             _hudIndicator = null;
-            if (!_hudFailureLogged)
-            {
-                Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
-                _hudFailureLogged = true;
-            }
+            Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
         }
     }
 

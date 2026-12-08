@@ -90,10 +90,12 @@ internal static class RuntimeReadinessPolicy
             (false, true) => "Afterburner (PauelsRandomFixes)",
             _ => null,
         };
-        if (endpoints is null && yielded is not null && !customDetentsEnabled)
-            return $"NOT APPLICABLE - {yielded}";
         if (yielded is not null)
+        {
+            if (endpoints is null && !customDetentsEnabled)
+                return $"NOT APPLICABLE - {yielded}";
             endpoints = endpoints is null ? yielded : $"{endpoints} | {yielded}";
+        }
         if (customDetentsEnabled)
             return endpoints is null ? "Custom detents enabled" : $"{endpoints} | Custom detents enabled";
 
