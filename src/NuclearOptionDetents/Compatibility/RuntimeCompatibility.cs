@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using NuclearOptionDetents.Core;
 using Rewired;
 
 namespace NuclearOptionDetents.Compatibility;
@@ -127,60 +128,31 @@ internal static class RuntimeCompatibility
         JetNozzleAfterburnerThrottleEnd = RequireDeclaredField(afterburnerType, "throttleEnd", typeof(float));
     }
 
-    public static bool TryGetAfterburnerCapability(JetNozzle nozzle, out bool hasAfterburner)
+    public static AfterburnerNozzleSample ReadAfterburnerNozzle(JetNozzle nozzle)
     {
-        hasAfterburner = false;
-        var field = JetNozzleAfterburners;
-        if (field is null || !field.FieldType.IsArray)
+        if (JetNozzleAfterburners is not { } arrayField ||
+            JetNozzleAfterburnerThrottleStart is not { } startField ||
+            JetNozzleAfterburnerThrottleEnd is not { } endField)
         {
-            return false;
+            return new AfterburnerNozzleSample(false, false, false, Array.Empty<AfterburnerRangeSample>());
         }
 
-        if (field.GetValue(nozzle) is not Array afterburners)
+        if (arrayField.GetValue(nozzle) is not Array afterburners)
         {
-            return true;
+            return new AfterburnerNozzleSample(true, false, false, Array.Empty<AfterburnerRangeSample>());
         }
 
-        for (var index = 0; index < afterburners.Length; index++)
+        var ranges = new List<AfterburnerRangeSample>(afterburners.Length);
+        foreach (var stage in afterburners)
         {
-            if (afterburners.GetValue(index) is not null)
+            if (stage is not null)
             {
-                hasAfterburner = true;
-                break;
+                ranges.Add(new AfterburnerRangeSample(
+                    (float)startField.GetValue(stage),
+                    (float)endField.GetValue(stage)));
             }
         }
-
-        return true;
-    }
-
-    public static bool TryGetAfterburnerThrottleRanges(
-        JetNozzle nozzle,
-        List<AfterburnerThrottleRange> ranges)
-    {
-        ranges.Clear();
-        var arrayField = JetNozzleAfterburners;
-        var startField = JetNozzleAfterburnerThrottleStart;
-        var endField = JetNozzleAfterburnerThrottleEnd;
-        if (arrayField is null || startField is null || endField is null ||
-            arrayField.GetValue(nozzle) is not Array afterburners)
-        {
-            return false;
-        }
-
-        for (var index = 0; index < afterburners.Length; index++)
-        {
-            var afterburner = afterburners.GetValue(index);
-            if (afterburner is null)
-            {
-                continue;
-            }
-
-            ranges.Add(new AfterburnerThrottleRange(
-                (float)startField.GetValue(afterburner),
-                (float)endField.GetValue(afterburner)));
-        }
-
-        return true;
+        return new AfterburnerNozzleSample(true, ranges.Count > 0, true, ranges);
     }
 
     public static string FormatMethod(MethodBase method)
@@ -241,15 +213,4 @@ internal static class RuntimeCompatibility
         }
     }
 
-}
-
-internal readonly struct AfterburnerThrottleRange
-{
-    public AfterburnerThrottleRange(float start, float end)
-    {
-        (Start, End) = (start, end);
-    }
-
-    public float Start { get; }
-    public float End { get; }
 }
