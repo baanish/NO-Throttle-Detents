@@ -5,18 +5,39 @@ internal readonly record struct EndpointDetents(bool Idle, bool Afterburner)
     public bool Any => Idle || Afterburner;
 }
 
+internal enum ThrottleObserverState
+{
+    Starting,
+    Unavailable,
+    Active,
+}
+
+internal enum ThrottleInputState
+{
+    Unobserved,
+    Absolute,
+    Relative,
+}
+
+internal enum CustomDetentState
+{
+    NotConfigured,
+    RangeUnavailable,
+    Enabled,
+}
+
 internal readonly record struct RuntimeReadinessInput(
     bool MasterEnabled,
     EndpointDetents Enabled,
-    bool? ThrottleObserverActive,
+    ThrottleObserverState ThrottleObserver,
     bool HasPlayerAircraft,
     bool AirframeSupported,
     bool IsCollective,
-    bool? RelativeInput,
+    ThrottleInputState ThrottleInput,
     EndpointDetents? Expected,
     EndpointDetents Confirmed,
     EndpointDetents Yielded = default,
-    bool? CustomDetents = null,
+    CustomDetentState CustomDetents = CustomDetentState.NotConfigured,
     bool ForeignThrottle = false);
 
 internal static class RuntimeReadinessPolicy
@@ -25,11 +46,11 @@ internal static class RuntimeReadinessPolicy
     {
         if (!input.MasterEnabled)
             return "OFF - Mod disabled";
-        if (!input.Enabled.Any && input.CustomDetents is null)
+        if (!input.Enabled.Any && input.CustomDetents == CustomDetentState.NotConfigured)
             return "OFF - Both detents disabled";
-        if (input.ThrottleObserverActive is null)
+        if (input.ThrottleObserver == ThrottleObserverState.Starting)
             return "WAITING - Mod is starting";
-        if (input.ThrottleObserverActive == false)
+        if (input.ThrottleObserver == ThrottleObserverState.Unavailable)
             return "NO - Throttle observer unavailable";
         if (!input.HasPlayerAircraft)
             return "WAITING - Start or resume a flight";
@@ -39,17 +60,18 @@ internal static class RuntimeReadinessPolicy
             return "NOT APPLICABLE - Collective aircraft";
         if (input.ForeignThrottle)
             return "NOT APPLICABLE - Another mod is controlling throttle";
-        if (input.RelativeInput == false)
+        if (input.ThrottleInput == ThrottleInputState.Absolute)
             return "NOT APPLICABLE - Absolute throttle axis";
-        if (input.RelativeInput is null)
+        if (input.ThrottleInput == ThrottleInputState.Unobserved)
             return "WAITING - Press a throttle key";
-        if (input.CustomDetents == false)
+        if (input.CustomDetents == CustomDetentState.RangeUnavailable)
             return "CAUTION - Custom detent range unavailable";
 
         var capabilitiesKnown = input.Expected is { } expected &&
             (!input.Enabled.Idle || !expected.Idle || input.Confirmed.Idle) &&
             (!input.Enabled.Afterburner || !expected.Afterburner || input.Confirmed.Afterburner);
-        if (!capabilitiesKnown && input.CustomDetents != true)
+        var customDetentsEnabled = input.CustomDetents == CustomDetentState.Enabled;
+        if (!capabilitiesKnown && !customDetentsEnabled)
             return "CAUTION - Systems not confirmed";
 
         var idleApplies = input.Enabled.Idle && input.Confirmed.Idle && !input.Yielded.Idle;
@@ -68,11 +90,11 @@ internal static class RuntimeReadinessPolicy
             (false, true) => "Afterburner (PauelsRandomFixes)",
             _ => null,
         };
-        if (endpoints is null && yielded is not null && input.CustomDetents != true)
+        if (endpoints is null && yielded is not null && !customDetentsEnabled)
             return $"NOT APPLICABLE - {yielded}";
         if (yielded is not null)
             endpoints = endpoints is null ? yielded : $"{endpoints} | {yielded}";
-        if (input.CustomDetents == true)
+        if (customDetentsEnabled)
             return endpoints is null ? "Custom detents enabled" : $"{endpoints} | Custom detents enabled";
 
         return endpoints ?? (!input.Confirmed.Any

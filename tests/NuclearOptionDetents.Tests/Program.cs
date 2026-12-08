@@ -989,25 +989,25 @@ internal static class Program
 
     private static void ReadinessWaitsForFirstThrottleKey()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { RelativeInput = null });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Unobserved });
         Equal("WAITING - Press a throttle key", result);
     }
 
     private static void ReadinessExcludesAnalogThrottle()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { RelativeInput = false });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Absolute });
         Equal("NOT APPLICABLE - Absolute throttle axis", result);
     }
 
     private static void ReadinessWaitsForPatchInstallation()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserverActive = null });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserver = ThrottleObserverState.Starting });
         Equal("WAITING - Mod is starting", result);
     }
 
     private static void ReadinessReportsObserverFailure()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserverActive = false });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserver = ThrottleObserverState.Unavailable });
         Equal("NO - Throttle observer unavailable", result);
     }
 
@@ -1037,13 +1037,13 @@ internal static class Program
 
     private static void ReadinessNamesUnsupportedBeforeThrottleMode()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { AirframeSupported = false, RelativeInput = false });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { AirframeSupported = false, ThrottleInput = ThrottleInputState.Absolute });
         Equal("UNSUPPORTED - Not in preset", result);
     }
 
     private static void ReadinessNamesCollectiveBeforeThrottleMode()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { IsCollective = true, RelativeInput = false });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { IsCollective = true, ThrottleInput = ThrottleInputState.Absolute });
         Equal("NOT APPLICABLE - Collective aircraft", result);
     }
 
@@ -1077,7 +1077,7 @@ internal static class Program
 
     private static void RelativeReadinessDoesNotRequireInput()
     {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { RelativeInput = true });
+        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Relative });
         Equal("Detected airbrake and afterburner", result);
     }
 
@@ -1094,7 +1094,7 @@ internal static class Program
         Equal("Airbrake and afterburner (PauelsRandomFixes) | Custom detents enabled", RuntimeReadinessPolicy.Evaluate(ReadyFlight with
         {
             Yielded = new EndpointDetents(Idle: true, Afterburner: true),
-            CustomDetents = true,
+            CustomDetents = CustomDetentState.Enabled,
         }));
     }
 
@@ -1621,7 +1621,7 @@ internal static class Program
             Enabled = default,
             Expected = null,
             Confirmed = default,
-            CustomDetents = true,
+            CustomDetents = CustomDetentState.Enabled,
         };
         Equal("Custom detents enabled", RuntimeReadinessPolicy.Evaluate(customOnly));
         Equal("Detected airbrake | Custom detents enabled", RuntimeReadinessPolicy.Evaluate(customOnly with
@@ -1632,7 +1632,7 @@ internal static class Program
         }));
         Equal("CAUTION - Custom detent range unavailable", RuntimeReadinessPolicy.Evaluate(customOnly with
         {
-            CustomDetents = false,
+            CustomDetents = CustomDetentState.RangeUnavailable,
         }));
     }
 
@@ -1857,11 +1857,11 @@ internal static class Program
     private static readonly RuntimeReadinessInput ReadyFlight = new(
         MasterEnabled: true,
         Enabled: new EndpointDetents(true, true),
-        ThrottleObserverActive: true,
+        ThrottleObserver: ThrottleObserverState.Active,
         HasPlayerAircraft: true,
         AirframeSupported: true,
         IsCollective: false,
-        RelativeInput: true,
+        ThrottleInput: ThrottleInputState.Relative,
         Expected: new EndpointDetents(true, true),
         Confirmed: new EndpointDetents(true, true));
 

@@ -22,7 +22,7 @@ internal sealed class RuntimeController
     private readonly ModConfig _config;
     private readonly ManualLogSource _log;
     private readonly HashSet<string> _reportedFailures = new();
-    private bool? _throttleObserverActive;
+    private ThrottleObserverState _throttleObserver = ThrottleObserverState.Starting;
     private bool _foreignThrottleActive;
     private EndpointDetents _prfDetents;
     private ThrottleInputDevice _throttleDevice;
@@ -47,22 +47,22 @@ internal sealed class RuntimeController
                 var expected = seat is not null && (seat.Preset is not null || seat.GaugeEndpoints.HasValue)
                     ? new EndpointDetents(seat.ExpectsAirbrake, seat.ExpectsAfterburner)
                     : (EndpointDetents?)null;
-                bool? relativeInput = _relativeThrottle ? true
-                    : _throttleDevice == ThrottleInputDevice.Unknown ? null
-                    : false;
-                bool? customDetents = seat is null || seat.CustomDryDetentFractions.Length == 0
-                    ? null
-                    : seat.CustomDetentsApply;
+                var throttleInput = _relativeThrottle ? ThrottleInputState.Relative
+                    : _throttleDevice == ThrottleInputDevice.Unknown ? ThrottleInputState.Unobserved
+                    : ThrottleInputState.Absolute;
+                var customDetents = seat is null || seat.CustomDryDetentFractions.Length == 0
+                    ? CustomDetentState.NotConfigured
+                    : seat.CustomDetentsApply ? CustomDetentState.Enabled : CustomDetentState.RangeUnavailable;
                 return RuntimeReadinessPolicy.Evaluate(new RuntimeReadinessInput(
                     MasterEnabled: settings.Enabled,
                     Enabled: new EndpointDetents(settings.IdleEnabled, settings.AfterburnerEnabled),
-                    ThrottleObserverActive: _throttleObserverActive,
+                    ThrottleObserver: _throttleObserver,
                     HasPlayerAircraft: seat is not null,
                     AirframeSupported: seat is not null && (seat.Preset is not null ||
                         seat.GaugeEndpoints is { Airbrake: true } or { Afterburner: not null } ||
                         seat.CustomDryDetentFractions.Length > 0),
                     IsCollective: seat is not null && !AirframePresetCatalog.AllowsNonCollectiveDetents(seat.Preset, seat.Collective),
-                    RelativeInput: relativeInput,
+                    ThrottleInput: throttleInput,
                     Expected: expected,
                     Confirmed: new EndpointDetents(seat?.IdleBoundary.HasValue == true, seat?.AfterburnerBoundary.HasValue == true),
                     Yielded: new EndpointDetents(
@@ -126,7 +126,7 @@ internal sealed class RuntimeController
 
     /// <summary>Records whether the throttle patch installed; a missing patch never claims to be active.</summary>
     public void SetPatchStatus(bool throttleObserverActive) =>
-        _throttleObserverActive = throttleObserverActive;
+        _throttleObserver = throttleObserverActive ? ThrottleObserverState.Active : ThrottleObserverState.Unavailable;
 
     public void ObserveThrottle(PilotPlayerState state, ThrottlePatchObservation patch)
     {
