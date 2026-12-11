@@ -14,19 +14,12 @@ public static class ThrottleOutputOwnership
         SimulatedThrottleRange range,
         bool invertOutput = false)
     {
-        if (!foreignThrottlePatchPresent ||
-            double.IsNaN(publicThrottle) || double.IsInfinity(publicThrottle) ||
-            double.IsNaN(simulatedThrottle) || double.IsInfinity(simulatedThrottle))
+        if (!foreignThrottlePatchPresent || !double.IsFinite(publicThrottle) || !double.IsFinite(simulatedThrottle))
         {
             return false;
         }
 
         var expected = SimulatedThrottleMapping.ToPublic(simulatedThrottle, range);
-        if (invertOutput)
-        {
-            expected = 1 - expected;
-        }
-
-        return Math.Abs(publicThrottle - expected) > AlignmentTolerance;
+        return Math.Abs(publicThrottle - (invertOutput ? 1 - expected : expected)) > AlignmentTolerance;
     }
 }

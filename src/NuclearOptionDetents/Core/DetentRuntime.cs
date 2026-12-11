@@ -1,67 +1,41 @@
-using System;
+using NuclearOptionDetents.Config;
 
 namespace NuclearOptionDetents.Core;
 
-/// <summary>One local-player throttle observation consumed by both detents.</summary>
-public readonly struct DetentRuntimeInput
+/// <summary>One local-player throttle observation consumed by the dry and endpoint detents.</summary>
+public readonly record struct DetentRuntimeInput(
+    double SimulationTime,
+    double Throttle,
+    ThrottleCommand Command,
+    bool MasterEnabled = true,
+    bool IdleEnabled = true,
+    bool AfterburnerEnabled = true,
+    bool ControlsEnabled = true,
+    bool Paused = false,
+    bool AxisModifierHeld = false,
+    bool RelativeThrottleMode = true,
+    bool SuspendState = false,
+    double SimulatedThrottle = 0,
+    SimulatedThrottleRange ThrottleRange = SimulatedThrottleRange.NegativeOneToOne)
 {
-    public DetentRuntimeInput(
-        double simulationTime,
-        double throttle,
-        ThrottleCommand command,
-        bool masterEnabled = true,
-        bool idleEnabled = true,
-        bool afterburnerEnabled = true,
-        bool controlsEnabled = true,
-        bool paused = false,
-        bool axisModifierHeld = false,
-        bool relativeThrottleMode = true,
-        bool suspendState = false)
-    {
-        (SimulationTime, Throttle, Command, MasterEnabled, IdleEnabled,
-            AfterburnerEnabled, ControlsEnabled, Paused, AxisModifierHeld, RelativeThrottleMode, SuspendState) =
-            (simulationTime, throttle, command, masterEnabled, idleEnabled,
-                afterburnerEnabled, controlsEnabled, paused, axisModifierHeld, relativeThrottleMode, suspendState);
-    }
-
-    public double SimulationTime { get; }
-    public double Throttle { get; }
-    public ThrottleCommand Command { get; }
-    public bool MasterEnabled { get; }
-    public bool IdleEnabled { get; }
-    public bool AfterburnerEnabled { get; }
-    public bool ControlsEnabled { get; }
-    public bool Paused { get; }
-    public bool AxisModifierHeld { get; }
-    public bool RelativeThrottleMode { get; }
-    public bool SuspendState { get; }
+    internal bool IsBypassed => !MasterEnabled || !RelativeThrottleMode;
+    internal bool CancelHold => !ControlsEnabled || Paused || AxisModifierHeld;
+    internal bool CanHold => !IsBypassed && !CancelHold && !SuspendState;
 }
 
 /// <summary>Read-only result of one coordinated detent update.</summary>
-public readonly struct DetentRuntimeSnapshot
+public readonly record struct DetentRuntimeSnapshot(
+    bool IsBypassed,
+    EndpointDetentState IdleState,
+    double IdleElapsedSeconds,
+    EndpointDetentState AfterburnerState,
+    double AfterburnerElapsedSeconds,
+    double EffectiveThrottle = 0,
+    double SimulatedThrottle = 0,
+    bool IdleHeld = false,
+    bool AfterburnerHeld = false)
 {
-    internal DetentRuntimeSnapshot(
-        bool bypassed,
-        EndpointDetentState idleState,
-        double idleElapsedSeconds,
-        bool airbrakeInhibited,
-        EndpointDetentState afterburnerState,
-        double afterburnerElapsedSeconds,
-        bool afterburnerUnlocked)
-    {
-        (IsBypassed, IdleState, IdleElapsedSeconds, AirbrakeInhibited,
-            AfterburnerState, AfterburnerElapsedSeconds, AfterburnerUnlocked) =
-            (bypassed, idleState, idleElapsedSeconds, airbrakeInhibited,
-                afterburnerState, afterburnerElapsedSeconds, afterburnerUnlocked);
-    }
-
-    public bool IsBypassed { get; }
-    public EndpointDetentState IdleState { get; }
-    public double IdleElapsedSeconds { get; }
-    public bool AirbrakeInhibited { get; }
-    public EndpointDetentState AfterburnerState { get; }
-    public double AfterburnerElapsedSeconds { get; }
-    public bool AfterburnerUnlocked { get; }
+    public bool IsHeld => IdleHeld || AfterburnerHeld;
 }
 
 /// <summary>
@@ -70,9 +44,9 @@ public readonly struct DetentRuntimeSnapshot
 /// </summary>
 public sealed class DetentRuntime
 {
-    private bool _hasContext;
-    private object? _aircraft;
-    private object? _controls;
+    // A float-sized offset avoids equality-triggered consumers without a visible gap.
+    public const double InwardOffset = 0.0001;
+    private const double ParkedValueTolerance = 0.00005;
     private DetentRuntimeSnapshot _snapshot;
 
     public DetentRuntime(
@@ -86,126 +60,102 @@ public sealed class DetentRuntime
         double afterburnerDoubleTapMilliseconds = 0,
         bool idleHoldReleases = true,
         bool afterburnerHoldReleases = true)
+        : this((idleBoundary, afterburnerBoundary))
     {
-        IdleDetent = new EndpointDetent(
-            DetentDirection.Lower,
-            Math.Max(0, idleHoldMilliseconds) / 1000.0,
-            idleBoundary,
+        Reconfigure(
+            idleHoldMilliseconds,
+            afterburnerHoldMilliseconds,
             endpointEpsilon,
             resetHysteresis,
-            Math.Max(0, idleDoubleTapMilliseconds) / 1000.0,
-            idleHoldReleases);
-        AfterburnerDetent = new EndpointDetent(
-            DetentDirection.Upper,
-            Math.Max(0, afterburnerHoldMilliseconds) / 1000.0,
-            afterburnerBoundary,
-            endpointEpsilon,
-            resetHysteresis,
-            Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
+            idleDoubleTapMilliseconds,
+            afterburnerDoubleTapMilliseconds,
+            idleHoldReleases,
             afterburnerHoldReleases);
-        _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
+    }
+
+    internal DetentRuntime(in EffectiveSettings settings, double idleBoundary = 0, double afterburnerBoundary = 1)
+        : this((idleBoundary, afterburnerBoundary))
+    {
+        Reconfigure(settings);
+    }
+
+    private DetentRuntime((double Idle, double Afterburner) boundaries)
+    {
+        IdleDetent = new EndpointDetent(DetentDirection.Lower, 0, boundaries.Idle);
+        AfterburnerDetent = new EndpointDetent(DetentDirection.Upper, 0, boundaries.Afterburner);
+        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     public EndpointDetent IdleDetent { get; }
     public EndpointDetent AfterburnerDetent { get; }
     public DetentRuntimeSnapshot Snapshot => _snapshot;
+
     /// <summary>Reset state when the local aircraft/control object or scene changes.</summary>
     public void ResetLifecycle()
     {
         IdleDetent.Reset();
         AfterburnerDetent.Reset();
-        _hasContext = false;
-        _aircraft = null;
-        _controls = null;
-        _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-    }
-
-    /// <summary>Reset if either reference no longer identifies the same local control path.</summary>
-    public void ObserveContext(object? aircraft, object? controls)
-    {
-        if (!_hasContext)
-        {
-            _hasContext = true;
-            _aircraft = aircraft;
-            _controls = controls;
-            return;
-        }
-
-        if (!ReferenceEquals(_aircraft, aircraft) || !ReferenceEquals(_controls, controls))
-        {
-            IdleDetent.Reset();
-            AfterburnerDetent.Reset();
-            _aircraft = aircraft;
-            _controls = controls;
-            _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-        }
+        _snapshot = CreateSnapshot(bypassed: true);
     }
 
     public DetentRuntimeSnapshot Update(in DetentRuntimeInput input)
     {
-        bool bypassed = !input.MasterEnabled || !input.RelativeThrottleMode;
-        if (bypassed)
+        var bypassed = input.IsBypassed;
+        var requested = SimulatedThrottleMapping.ClampPublic(input.Throttle);
+        if (input.SuspendState && !bypassed)
         {
-            IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command, enabled: false));
-            AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command, enabled: false));
-            _snapshot = CreateSnapshot(bypassed: true, airbrakeInhibited: false, afterburnerUnlocked: true);
-            return _snapshot;
+            return _snapshot = CreateSnapshot(bypassed: false, requested, input.SimulatedThrottle);
         }
 
-        if (input.SuspendState)
+        IdleDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command,
+            input.CancelHold, !bypassed && input.IdleEnabled));
+        AfterburnerDetent.Update(new EndpointDetentInput(input.SimulationTime, input.Throttle, input.Command,
+            input.CancelHold, !bypassed && input.AfterburnerEnabled));
+
+        if (input.CanHold)
         {
-            _snapshot = CreateSnapshot(
-                bypassed: false,
-                airbrakeInhibited: false,
-                afterburnerUnlocked: true);
-            return _snapshot;
+            var epsilon = IdleDetent.EndpointEpsilon;
+            var idlePark = IdleDetent.Boundary + InwardOffset;
+            var dryPark = AfterburnerDetent.Boundary - InwardOffset;
+            if (IdleDetent.State != EndpointDetentState.Unlocked &&
+                requested <= IdleDetent.Boundary + epsilon &&
+                PushesInto(input.Command, ThrottleCommand.Decrease, requested, idlePark))
+            {
+                var parked = SimulatedThrottleMapping.ClampPublic(Math.Max(requested, idlePark));
+                return _snapshot = CreateSnapshot(bypassed, parked,
+                    SimulatedThrottleMapping.ToSimulated(parked, input.ThrottleRange), idleHeld: true);
+            }
+
+            if (AfterburnerDetent.State != EndpointDetentState.Unlocked &&
+                requested >= AfterburnerDetent.Boundary - epsilon &&
+                PushesInto(input.Command, ThrottleCommand.Increase, requested, dryPark))
+            {
+                var parked = SimulatedThrottleMapping.ClampPublic(Math.Min(requested, dryPark));
+                return _snapshot = CreateSnapshot(bypassed, parked,
+                    SimulatedThrottleMapping.ToSimulated(parked, input.ThrottleRange), afterburnerHeld: true);
+            }
         }
 
-        var command = input.AxisModifierHeld ? ThrottleCommand.Neutral : input.Command;
-        IdleDetent.Update(new EndpointDetentInput(
-            input.SimulationTime,
-            input.Throttle,
-            command,
-            input.ControlsEnabled,
-            input.Paused,
-            input.AxisModifierHeld,
-            input.IdleEnabled));
-        AfterburnerDetent.Update(new EndpointDetentInput(
-            input.SimulationTime,
-            input.Throttle,
-            command,
-            input.ControlsEnabled,
-            input.Paused,
-            input.AxisModifierHeld,
-            input.AfterburnerEnabled));
-
-        bool commonInterruption = !input.ControlsEnabled || input.Paused || input.AxisModifierHeld;
-        bool lowerInterrupted = commonInterruption ||
-                                ThrottleCommands.IsOppositeDirection(input.Command, DetentDirection.Lower);
-        bool upperInterrupted = commonInterruption ||
-                                ThrottleCommands.IsOppositeDirection(input.Command, DetentDirection.Upper);
-        bool atLowerEndpoint = IdleDetent.IsAtEndpoint(input.Throttle);
-        bool airbrakeInhibited = input.IdleEnabled && !lowerInterrupted &&
-                                 !IdleDetent.IsUnlocked && atLowerEndpoint;
-        _snapshot = CreateSnapshot(
-            bypassed: false,
-            airbrakeInhibited: airbrakeInhibited,
-            afterburnerUnlocked: !input.AfterburnerEnabled || upperInterrupted || AfterburnerDetent.IsUnlocked);
-        return _snapshot;
+        return _snapshot = CreateSnapshot(bypassed, requested, input.SimulatedThrottle);
     }
 
     public void CancelPendingHolds()
     {
         IdleDetent.CancelPendingHold();
         AfterburnerDetent.CancelPendingHold();
-        _snapshot = CreateSnapshot(
-            _snapshot.IsBypassed,
-            airbrakeInhibited: false,
-            afterburnerUnlocked: true);
+        _snapshot = CreateSnapshot(_snapshot.IsBypassed);
     }
 
-    public void RetargetAfterburnerBoundary(double boundary) =>
-        AfterburnerDetent.RetargetBoundary(boundary);
+    internal void Reconfigure(in EffectiveSettings settings) =>
+        Reconfigure(
+            settings.IdleHoldMilliseconds,
+            settings.AfterburnerHoldMilliseconds,
+            settings.EndpointEpsilon,
+            settings.ResetHysteresis,
+            settings.IdleDoubleTapMilliseconds,
+            settings.AfterburnerDoubleTapMilliseconds,
+            settings.IdleHoldReleases,
+            settings.AfterburnerHoldReleases);
 
     /// <summary>Updates live timing settings without replacing endpoint state.</summary>
     public void Reconfigure(
@@ -230,22 +180,18 @@ public sealed class DetentRuntime
             resetHysteresis,
             Math.Max(0, afterburnerDoubleTapMilliseconds) / 1000.0,
             afterburnerHoldReleases);
-        _snapshot = CreateSnapshot(
-            _snapshot.IsBypassed,
-            _snapshot.AirbrakeInhibited,
-            _snapshot.AfterburnerUnlocked);
     }
 
     private DetentRuntimeSnapshot CreateSnapshot(
         bool bypassed,
-        bool airbrakeInhibited,
-        bool afterburnerUnlocked) =>
-        new(
-            bypassed,
-            IdleDetent.State,
-            IdleDetent.ElapsedHoldSeconds,
-            airbrakeInhibited,
-            AfterburnerDetent.State,
-            AfterburnerDetent.ElapsedHoldSeconds,
-            afterburnerUnlocked);
+        double effectiveThrottle = 0,
+        double simulatedThrottle = 0,
+        bool idleHeld = false,
+        bool afterburnerHeld = false) =>
+        new(bypassed, IdleDetent.State, IdleDetent.ElapsedHoldSeconds,
+            AfterburnerDetent.State, AfterburnerDetent.ElapsedHoldSeconds,
+            effectiveThrottle, simulatedThrottle, idleHeld, afterburnerHeld);
+
+    private static bool PushesInto(ThrottleCommand command, ThrottleCommand toward, double requested, double parked) =>
+        command == toward || command == ThrottleCommand.Neutral && Math.Abs(requested - parked) <= ParkedValueTolerance;
 }

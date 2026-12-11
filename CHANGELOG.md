@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Restores detents with PauelsRandomFixes' `ThrottleInputFix`.
+- Adds detents for relative analog throttle axes.
+- Detects airbrake and afterburner detents on eligible add-on aircraft without presets.
+- Keeps detected endpoints when a profile only adds dry detents, with an option to turn detection off.
+- Names endpoints handled by PauelsRandomFixes in the F1 status.
+- Automated in-game checks on Nuclear Option 0.34.6, Steam build 26327221, passed 20 cases in the KR-67 Ifrit and F-4E Phantom II 1.1.5. Buttons and relative axes reached both stops with PauelsRandomFixes absent, its endpoint detents off, and its endpoint detents on. The checks covered live ownership changes, absolute-axis bypass, double-tap-only hold, and valid, dry-only, and invalid F-4E profiles. Manual flight, physical throttle hardware, and multiplayer were not tested.
+
 ## 0.6.0
 
 - Adds an optional double tap at each end. With `DoubleTapAfterburner` or `DoubleTapAirbrake` on, a second tap within `DoubleTapMilliseconds` of letting go of the first goes straight into afterburner or the airbrake. Both are off by default. The window defaults to 200 ms, with a range of 50 to 500 ms.

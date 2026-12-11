@@ -2,7 +2,7 @@
 
 A client-side BepInEx 5 mod for the Windows Steam version of Nuclear Option.
 It stops you from opening the airbrake or lighting the afterburner by accident
-when you fly with the keyboard.
+when you fly with a keyboard, buttons, or a relative throttle axis.
 
 With a keyboard throttle, the ends of the range are also switches. Reaching 0% opens the automatic airbrake, and pushing past full dry
 thrust engages the afterburner. The throttle keeps sliding while you hold the key, so letting go
@@ -22,11 +22,11 @@ hold times are adjustable, and either detent can be turned off.
 
 ![Afterburner detent hold shown on the flight HUD](docs/screenshots/hud-afterburner-hold.png)
 
-The mod changes only the local player's keyboard or button throttle input, with
-the game's Use Throttle Relative Axis setting on or off. It never turns the
-afterburner on by itself. Analog throttle axes (HOTAS levers, sliders, and
-sticks) are not supported and stay vanilla, as do helicopters and other
-collective aircraft, AI, and other players' aircraft.
+The mod affects only the local player's throttle. Keys and buttons work with
+Use Throttle Relative Axis on or off. An analog axis works when it raises or
+lowers throttle rather than setting its position directly. Absolute HOTAS
+axes, collective controls, AI, and other players' aircraft stay vanilla.
+The mod never turns the afterburner on by itself.
 
 ## Install
 
@@ -55,8 +55,9 @@ The mod recognizes 24 aircraft and puts a detent on 19 of them: base-game
 aircraft plus optional Aryx, Ternion, KR-33, F-204, MRB-100, and PB-22
 add-on aircraft.
 [docs/AIRFRAME-PRESETS.md](docs/AIRFRAME-PRESETS.md) lists each one and
-which detents it gets. An aircraft the mod does not recognize stays vanilla
-unless you turn on a custom profile for it.
+which detents it gets. For other fixed-wing aircraft, the mod uses a detent
+only when the throttle gauge declares the system and the aircraft has
+matching parts.
 
 ## Custom aircraft profiles
 
@@ -68,7 +69,9 @@ catalog, and each aircraft keeps its own profile. A profile can do two things:
   range. The mod still checks that the aircraft's parts match before a detent
   runs.
 - Add up to eight detents inside the dry range, on any non-collective
-  aircraft.
+  aircraft. These do not replace endpoint stops. To turn off gauge detection
+  for an aircraft without a preset, uncheck **Detect endpoints from gauge**
+  in its enabled profile.
 
 ![Aircraft Profile selector showing installed aircraft and custom settings](docs/screenshots/config-aircraft-profiles.png)
 
@@ -125,18 +128,19 @@ BepInEx creates the file on first launch if the package did not include it.
 | Advanced | `EndpointEpsilon` | `0.001` | 0.00001 to 0.05 | How close to a boundary the throttle must be to start a hold. |
 | Advanced | `ResetHysteresis` | `0.02` | 0.001 to 0.10 | How far the throttle must move back before a passed detent locks again. Never less than `EndpointEpsilon`. |
 
-While an analog axis drives the throttle, the mod's `RuntimeStatus` line in
-the F1 menu reads `NOT APPLICABLE - Analog throttle axis not supported`.
-Detents engage on the first throttle key press of a flight; until then it
-reads `WAITING - Press a throttle key`.
+For an absolute analog axis, `RuntimeStatus` in the F1 menu reads
+`NOT APPLICABLE - Absolute throttle axis`. With Use Throttle Relative Axis
+off, the status waits for the first throttle input to identify the device.
 
 Auto Hover bypasses the detents and the sensitivity multiplier while it is on.
 
 ## Other mods
 
-- PauelsRandomFixes' ThrottleRelativeVelocity fix works with the detents. While it is active, its
-  Relative Sensitivity setting replaces this mod's `Multiplier`. Use it if you
-  want sensitivity control on aircraft without a detent.
+- PauelsRandomFixes' `ThrottleInputFix` and older `ThrottleRelativeVelocity`
+  keep control of throttle sensitivity. If `ThrottleInputFix` has its own
+  `Relative Throttle Detent` on with a hold above zero, PauelsRandomFixes
+  controls the endpoints it detects. Turn that setting off to use Nuclear
+  Option Detents at those endpoints. Custom dry detents still work.
 - If another mod takes over the local throttle, such as an autopilot, the
   detents step aside until the game's own throttle control returns.
 - Other airbrake, afterburner, or autopilot mods may still conflict. Test them

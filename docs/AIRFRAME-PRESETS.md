@@ -4,8 +4,11 @@
 holds 24 presets keyed by `UnitDefinition.jsonKey`, matched without regard to
 case. 19 of them are non-collective with an airbrake or afterburner and get
 detents. The 3 collective aircraft and the 2 with neither system stay vanilla.
-An ID with no preset stays vanilla unless the player enables a custom profile
-for it.
+For an ID without a preset, an enabled custom profile with explicit endpoints
+supplies the endpoint rules. A dry-only profile can keep automatic detection
+from the throttle gauge and owned parts, unless `DetectEndpoints` is off.
+Invalid explicit endpoints do not fall back to detection. The runtime does
+not add a preset.
 
 A preset pins the airbrake path (an `Airbrake` component or a split
 `ControlSurface`), the afterburner nozzle count and range, and optionally an
@@ -14,6 +17,21 @@ values. The `maxSplit` figures below are capture notes. Afterburner ranges are
 the full-dry to afterburner boundary in public throttle, not a percentage the
 HUD shows. At runtime, live components must still match the preset before a
 detent runs ([DESIGN.md](DESIGN.md#capability-discovery-confirms-parts-at-seat-entry)).
+
+## Aircraft without a preset
+
+Discovery requires non-collective controls and a positive takeoff distance.
+The gauge must declare the airbrake or afterburner. The idle detent needs an
+owned `Airbrake` or a split surface with positive `maxSplit`. The afterburner
+detent needs a valid final gauge region and at least one owned nozzle. Every
+owned nozzle must have readable afterburner stages with matching throttle
+ranges between zero and one. The stop uses the earlier of the gauge boundary
+and the nozzle start.
+
+Bundle inspection of the F-4E Phantom II 1.1.5 (`F4EPhantom`) found a declared
+airbrake, a declared afterburner region at `0.90..1.0`, one `Airbrake`
+component, and one `JetNozzle` with two matching stages. Its takeoff distance
+is 1,200 m. This is an asset inspection, not a flight result.
 
 ## Base game
 
@@ -128,9 +146,10 @@ airbrakes, and both matching nozzles.
    components, positive `ControlSurface.maxSplit` for a split airbrake, and
    each owned `JetNozzle`'s afterburner count and range, from the game or
    add-on bundle. With `DebugLogging` on, `Detents attached` reports the ID.
-   `Capability scan` reports owned component counts only once a preset or an
-   enabled exact-ID custom profile exists, and only for the airbrake path and
-   afterburner it declares, so use it to confirm a capture, not to make one.
+   `Capability scan` reports owned components for the systems declared by the
+   preset or custom profile. For an aircraft without either, it scans for
+   systems declared by the throttle gauge. A zero count can mean the system
+   was not scanned, so check the aircraft or bundle before recording it.
 2. Add the preset to `AirframePresetCatalog` and a focused test in
    `tests/NuclearOptionDetents.Tests/Program.cs`.
 3. Add a row above with its evidence, run `pwsh ./build/Build.ps1`, and

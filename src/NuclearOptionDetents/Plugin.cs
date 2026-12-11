@@ -1,10 +1,10 @@
+using System.Runtime.CompilerServices;
 using BepInEx;
 using NuclearOptionDetents.Config;
 using NuclearOptionDetents.Core;
 using NuclearOptionDetents.Diagnostics;
 using NuclearOptionDetents.Patches;
 using NuclearOptionDetents.UI;
-using System.Runtime.CompilerServices;
 using UnityEngine.SceneManagement;
 
 namespace NuclearOptionDetents;
@@ -18,34 +18,32 @@ public sealed class Plugin : BaseUnityPlugin
 
     private PatchInstaller? _patchInstaller;
     private ModConfig? _modConfig;
+    private RuntimeController? _runtime;
     private DetentHudIndicator? _hudIndicator;
     private NetworkValidationObserver? _networkValidation;
-    private bool _hudFailureLogged;
 
     /// <summary>Config, patches, and HUD are installed independently: a HUD failure logs once and leaves the detents running.</summary>
     private void Awake()
     {
         _modConfig = new ModConfig(Config);
-        RuntimeController.Initialize(_modConfig, Logger);
-        _networkValidation = new NetworkValidationObserver(_modConfig, Logger);
+        _runtime = new RuntimeController(_modConfig, Logger);
+        RuntimeController.Current = _runtime;
+        _networkValidation = new NetworkValidationObserver(_modConfig, _runtime, Logger);
         _patchInstaller = new PatchInstaller(Logger);
-        _patchInstaller.Install();
+        var throttleObserver = _patchInstaller.Install();
         try
         {
-            InitializeHudIndicator();
+            InitializeHudIndicator(_runtime);
         }
-        catch (System.Exception exception)
+        catch (Exception exception)
         {
             _hudIndicator = null;
-            _hudFailureLogged = true;
             Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
         }
         SceneManager.activeSceneChanged += HandleActiveSceneChanged;
 
-        RuntimeController.SetPatchStatus(_patchInstaller.ThrottleObserver.IsActive);
-        Logger.LogInfo(
-            $"{PluginName} {PluginVersion} loaded. " +
-            $"Throttle={_patchInstaller.ThrottleObserver}.");
+        _runtime.SetPatchStatus(throttleObserver.Active);
+        Logger.LogInfo($"{PluginName} {PluginVersion} loaded. Throttle={throttleObserver.Status}.");
     }
 
     private void Start() => _modConfig?.RefreshInstalledAircraft();
@@ -55,9 +53,9 @@ public sealed class Plugin : BaseUnityPlugin
     /// method is called rather than when the plugin is first loaded.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void InitializeHudIndicator()
+    private void InitializeHudIndicator(RuntimeController runtime)
     {
-        _hudIndicator = new DetentHudIndicator();
+        _hudIndicator = new DetentHudIndicator(runtime);
         if (!_hudIndicator.IsAvailable)
         {
             Logger.LogWarning("HUD indicator unavailable: ThrottleGauge.throttleLabel was not found with the expected TextMeshProUGUI type.");
@@ -69,7 +67,8 @@ public sealed class Plugin : BaseUnityPlugin
         SceneManager.activeSceneChanged -= HandleActiveSceneChanged;
         _hudIndicator?.Reset();
         _networkValidation?.Reset();
-        RuntimeController.ResetAll("plugin unload");
+        _runtime?.ResetAll("plugin unload");
+        RuntimeController.Current = null;
         _patchInstaller?.Uninstall();
     }
 
@@ -79,18 +78,13 @@ public sealed class Plugin : BaseUnityPlugin
         _networkValidation?.Update();
         try
         {
-            _hudIndicator?.SyncThrottleDisplayRange();
-            _hudIndicator?.Render(RuntimeController.IndicatorSnapshot);
+            _hudIndicator?.Update();
         }
-        catch (System.Exception exception)
+        catch (Exception exception)
         {
             _hudIndicator?.Reset();
             _hudIndicator = null;
-            if (!_hudFailureLogged)
-            {
-                Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
-                _hudFailureLogged = true;
-            }
+            Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
         }
     }
 
@@ -99,6 +93,6 @@ public sealed class Plugin : BaseUnityPlugin
     {
         _hudIndicator?.Reset();
         _networkValidation?.Reset();
-        RuntimeController.ResetAll($"scene changed from '{previous.name}' to '{current.name}'");
+        _runtime?.ResetAll($"scene changed from '{previous.name}' to '{current.name}'");
     }
 }

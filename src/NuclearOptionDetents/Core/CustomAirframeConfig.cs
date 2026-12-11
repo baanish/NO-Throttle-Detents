@@ -1,104 +1,61 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 
 namespace NuclearOptionDetents.Core;
 
 /// <summary>An opt-in user profile for one exact aircraft ID. Invalid fields fail open to vanilla behavior.</summary>
-internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
+internal sealed record CustomAirframeConfig(
+    bool Enabled,
+    string AircraftId,
+    AirbrakePath AirbrakePath,
+    bool HasAfterburner,
+    int AfterburnerNozzleCount,
+    float AfterburnerStart,
+    float AfterburnerEnd,
+    string DryDetentPercentages,
+    int DryDetentHoldMilliseconds,
+    bool DetectEndpoints = true)
 {
     private const int MaximumDryDetents = 8;
 
     public static CustomAirframeConfig Disabled { get; } = new(
-        false,
-        string.Empty,
-        AirbrakePath.None,
-        false,
-        1,
-        0.9f,
-        1f,
-        string.Empty,
-        200);
+        false, string.Empty, AirbrakePath.None, false, 1, 0.9f, 1f, string.Empty, 200);
 
-    public CustomAirframeConfig(
-        bool enabled,
-        string aircraftId,
-        AirbrakePath airbrakePath,
-        bool hasAfterburner,
-        int afterburnerNozzleCount,
-        float afterburnerStart,
-        float afterburnerEnd,
-        string dryDetentPercentages,
-        int dryDetentHoldMilliseconds)
-    {
-        Enabled = enabled;
-        AircraftId = (aircraftId ?? string.Empty).Trim();
-        AirbrakePath = airbrakePath;
-        HasAfterburner = hasAfterburner;
-        AfterburnerNozzleCount = afterburnerNozzleCount;
-        AfterburnerStart = afterburnerStart;
-        AfterburnerEnd = afterburnerEnd;
-        DryDetentPercentages = (dryDetentPercentages ?? string.Empty).Trim();
-        DryDetentHoldMilliseconds = dryDetentHoldMilliseconds;
-    }
+    public string AircraftId { get; init; } = (AircraftId ?? string.Empty).Trim();
+    public string DryDetentPercentages { get; init; } = (DryDetentPercentages ?? string.Empty).Trim();
 
-    public bool Enabled { get; }
-    public string AircraftId { get; }
-    public AirbrakePath AirbrakePath { get; }
-    public bool HasAfterburner { get; }
-    public int AfterburnerNozzleCount { get; }
-    public float AfterburnerStart { get; }
-    public float AfterburnerEnd { get; }
-    public string DryDetentPercentages { get; }
-    public int DryDetentHoldMilliseconds { get; }
+    private bool HasEnabledProfile => Enabled && AircraftId.Length > 0;
+    private bool DefinesEndpoints => AirbrakePath != AirbrakePath.None || HasAfterburner;
 
     public bool Matches(string aircraftId) =>
-        Enabled &&
-        AircraftId.Length > 0 &&
-        string.Equals(AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase);
+        HasEnabledProfile && string.Equals(AircraftId, aircraftId, StringComparison.OrdinalIgnoreCase);
+
+    public bool AllowsGaugeDetection(string aircraftId) =>
+        !Matches(aircraftId) || (DetectEndpoints && !DefinesEndpoints);
 
     public bool TryCreatePreset(out AirframePreset preset)
     {
         preset = null!;
-        if (!Enabled || AircraftId.Length == 0 ||
+        if (!HasEnabledProfile || !DefinesEndpoints ||
             AirbrakePath < AirbrakePath.None || AirbrakePath > AirbrakePath.Split)
         {
             return false;
         }
 
-        if (!HasAfterburner && AirbrakePath == AirbrakePath.None)
+        if (HasAfterburner && (AfterburnerNozzleCount <= 0 ||
+            !(AfterburnerStart >= 0f && AfterburnerStart < AfterburnerEnd && AfterburnerEnd <= 1f)))
         {
             return false;
-        }
-
-        int? nozzleCount = null;
-        float? afterburnerStart = null;
-        float? afterburnerEnd = null;
-        if (HasAfterburner)
-        {
-            if (AfterburnerNozzleCount <= 0 ||
-                !IsFinite(AfterburnerStart) || !IsFinite(AfterburnerEnd) ||
-                AfterburnerStart < 0f || AfterburnerEnd > 1f ||
-                AfterburnerStart >= AfterburnerEnd)
-            {
-                return false;
-            }
-
-            nozzleCount = AfterburnerNozzleCount;
-            afterburnerStart = AfterburnerStart;
-            afterburnerEnd = AfterburnerEnd;
         }
 
         preset = new AirframePreset(
             AircraftId,
             AircraftId,
-            collective: false,
+            Collective: false,
             AirbrakePath,
-            HasAfterburner,
-            AirbrakePath == AirbrakePath.None ? null : 0f,
-            nozzleCount,
-            afterburnerStart,
-            afterburnerEnd);
+            HasAfterburner ? AfterburnerNozzleCount : null,
+            HasAfterburner ? AfterburnerStart : null,
+            HasAfterburner ? AfterburnerEnd : null);
         return true;
     }
 
@@ -106,7 +63,7 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
     public bool TryGetDryDetentFractions(out double[] fractions)
     {
         fractions = Array.Empty<double>();
-        if (!Enabled || AircraftId.Length == 0)
+        if (!HasEnabledProfile)
         {
             return false;
         }
@@ -122,61 +79,22 @@ internal sealed class CustomAirframeConfig : IEquatable<CustomAirframeConfig>
             return false;
         }
 
-        var parsed = new List<double>(tokens.Length);
-        foreach (var token in tokens)
+        var parsed = new double[tokens.Length];
+        for (var index = 0; index < tokens.Length; index++)
         {
-            if (!double.TryParse(token.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) ||
-                double.IsNaN(percent) || double.IsInfinity(percent) ||
-                percent <= 0 || percent >= 100)
+            if (!double.TryParse(tokens[index].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var percent) ||
+                percent is not (> 0 and < 100))
             {
                 return false;
             }
 
-            parsed.Add(percent / 100.0);
+            parsed[index] = percent / 100.0;
         }
 
-        parsed.Sort();
-        for (var index = parsed.Count - 1; index > 0; index--)
-        {
-            if (Math.Abs(parsed[index] - parsed[index - 1]) <= 0.000001)
-            {
-                parsed.RemoveAt(index);
-            }
-        }
-
-        fractions = parsed.ToArray();
+        Array.Sort(parsed);
+        fractions = parsed
+            .Where((fraction, index) => index == 0 || fraction - parsed[index - 1] > 0.000001)
+            .ToArray();
         return true;
     }
-
-    public bool Equals(CustomAirframeConfig? other) =>
-        other is not null &&
-        Enabled == other.Enabled &&
-        string.Equals(AircraftId, other.AircraftId, StringComparison.Ordinal) &&
-        AirbrakePath == other.AirbrakePath &&
-        HasAfterburner == other.HasAfterburner &&
-        AfterburnerNozzleCount == other.AfterburnerNozzleCount &&
-        AfterburnerStart.Equals(other.AfterburnerStart) &&
-        AfterburnerEnd.Equals(other.AfterburnerEnd) &&
-        string.Equals(DryDetentPercentages, other.DryDetentPercentages, StringComparison.Ordinal) &&
-        DryDetentHoldMilliseconds == other.DryDetentHoldMilliseconds;
-
-    public override bool Equals(object? obj) => Equals(obj as CustomAirframeConfig);
-
-    public override int GetHashCode()
-    {
-        unchecked
-        {
-            var hash = Enabled ? 1 : 0;
-            hash = (hash * 397) ^ AircraftId.GetHashCode();
-            hash = (hash * 397) ^ (int)AirbrakePath;
-            hash = (hash * 397) ^ (HasAfterburner ? 1 : 0);
-            hash = (hash * 397) ^ AfterburnerNozzleCount;
-            hash = (hash * 397) ^ AfterburnerStart.GetHashCode();
-            hash = (hash * 397) ^ AfterburnerEnd.GetHashCode();
-            hash = (hash * 397) ^ DryDetentPercentages.GetHashCode();
-            return (hash * 397) ^ DryDetentHoldMilliseconds;
-        }
-    }
-
-    private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 }

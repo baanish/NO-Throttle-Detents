@@ -4,18 +4,6 @@ using System.Linq;
 
 namespace NuclearOptionDetents.Core;
 
-internal readonly struct DetectedAircraftIdentity
-{
-    public DetectedAircraftIdentity(string id, string displayName)
-    {
-        Id = id;
-        DisplayName = displayName;
-    }
-
-    public string Id { get; }
-    public string DisplayName { get; }
-}
-
 /// <summary>Persistent, deterministic list of aircraft IDs found in the installed catalog or during seat entry.</summary>
 internal sealed class DetectedAircraftCatalog
 {
@@ -27,23 +15,16 @@ internal sealed class DetectedAircraftCatalog
         foreach (var record in (serialized ?? string.Empty).Split(';'))
         {
             var separator = record.IndexOf('=');
-            if (separator <= 0)
-            {
-                continue;
-            }
-
-            var escapedId = record.Substring(0, separator);
-            var escapedDisplayName = record.Substring(separator + 1);
-            if (!HasValidPercentEncoding(escapedId) || !HasValidPercentEncoding(escapedDisplayName))
+            if (separator <= 0 || !HasValidPercentEncoding(record))
             {
                 continue;
             }
 
             try
             {
-                var id = Uri.UnescapeDataString(escapedId).Trim();
-                var displayName = Uri.UnescapeDataString(escapedDisplayName).Trim();
-                Register(id, displayName);
+                Register(
+                    Uri.UnescapeDataString(record[..separator]),
+                    Uri.UnescapeDataString(record[(separator + 1)..]));
             }
             catch (UriFormatException)
             {
@@ -52,15 +33,17 @@ internal sealed class DetectedAircraftCatalog
         }
     }
 
-    public IReadOnlyList<DetectedAircraftIdentity> All =>
+    public int Count => _displayNames.Count;
+
+    public IReadOnlyList<(string Id, string DisplayName)> All =>
         _displayNames
-            .Select(pair => new DetectedAircraftIdentity(pair.Key, pair.Value))
-            .OrderBy(identity => identity.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(identity => identity.Id, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => (pair.Key, pair.Value))
             .ToArray();
 
     public bool Contains(string id) =>
-        !string.IsNullOrWhiteSpace(id) && _displayNames.ContainsKey(id.Trim());
+        _displayNames.ContainsKey((id ?? string.Empty).Trim());
 
     public bool Register(string id, string displayName)
     {
@@ -101,24 +84,14 @@ internal sealed class DetectedAircraftCatalog
 
     private static bool HasValidPercentEncoding(string value)
     {
-        for (var index = 0; index < value.Length; index++)
+        for (var index = value.IndexOf('%'); index >= 0; index = value.IndexOf('%', index + 3))
         {
-            if (value[index] != '%')
-            {
-                continue;
-            }
-
-            if (index + 2 >= value.Length || !IsHex(value[index + 1]) || !IsHex(value[index + 2]))
+            if (!Uri.IsHexEncoding(value, index))
             {
                 return false;
             }
-
-            index += 2;
         }
 
         return true;
     }
-
-    private static bool IsHex(char value) =>
-        value is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F';
 }
