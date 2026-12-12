@@ -19,6 +19,7 @@ internal readonly record struct EffectiveSettings(
     float ResetHysteresis,
     CustomAirframeConfig CustomAirframe)
 {
+    public EndpointDetents EnabledEndpoints => new(IdleEnabled, AfterburnerEnabled);
     public int IdleDoubleTapMilliseconds => DoubleTapAirbrake ? DoubleTapMilliseconds : 0;
     public int AfterburnerDoubleTapMilliseconds => DoubleTapAfterburner ? DoubleTapMilliseconds : 0;
     public bool IdleHoldReleases => HoldToRelease || !DoubleTapAirbrake;
