@@ -12,101 +12,67 @@ namespace NuclearOptionDetents.Diagnostics;
 /// <summary>Opt-in, read-only sampling of human aircraft for multiplayer validation logs.</summary>
 internal sealed class NetworkValidationObserver(ModConfig config, RuntimeController runtime, ManualLogSource log)
 {
-    private const float ScanIntervalSeconds = 1f;
-    private const float SampleIntervalSeconds = 1f / NetworkValidationSelection.SamplesPerSecond;
-    private readonly Dictionary<int, ObservedAircraft> _aircraft = new(NetworkValidationSelection.MaximumObservedAircraft);
-    private SessionState _state;
-    private NetFields? _fields;
-    private int _requestedRemoteOwner;
-    private string _lastRoster = string.Empty;
-    private float _nextScanTime;
-    private float _nextSampleTime;
+    private NetworkValidationFields? _fields;
+    private NetworkSamplingSession? _session;
+    private bool _unavailable;
 
     public void Update()
     {
         try
         {
-            UpdateCore();
+            if (!config.DebugLogging.Value || !config.NetworkValidation.Value)
+            {
+                Stop();
+                return;
+            }
+            if (_unavailable)
+                return;
+
+            _fields ??= NetworkValidationFields.Resolve();
+            var now = Time.unscaledTime;
+            if (_session is null)
+            {
+                _session = new NetworkSamplingSession(_fields, runtime, log, now);
+                log.LogInfo("NOD-NET|v=1|event=start|mode=observer");
+            }
+            _session.Update(now, config.NetworkValidationOwner.Value);
         }
         catch (Exception exception)
         {
-            log.LogWarning($"Network validation stopped after an error: {exception.Message}");
-            Stop(SessionState.Unavailable);
-        }
-    }
-
-    private void UpdateCore()
-    {
-        if (!config.DebugLogging.Value || !config.NetworkValidation.Value)
-        {
+            _unavailable = true;
+            var reason = _fields is null ? "unavailable" : "stopped after an error";
+            log.LogWarning($"Network validation {reason}: {exception.Message}");
             Stop();
-            return;
-        }
-
-        if (_state == SessionState.Unavailable)
-        {
-            return;
-        }
-        if (_state == SessionState.Unresolved)
-        {
-            try
-            {
-                _fields = ResolveFields();
-                _state = SessionState.Ready;
-            }
-            catch (Exception exception)
-            {
-                _state = SessionState.Unavailable;
-                log.LogWarning($"Network validation unavailable: {exception.Message}");
-                return;
-            }
-        }
-
-        var now = Time.unscaledTime;
-        if (_state != SessionState.Active)
-        {
-            _state = SessionState.Active;
-            _nextScanTime = now;
-            _nextSampleTime = now;
-            log.LogInfo("NOD-NET|v=1|event=start|mode=observer");
-        }
-
-        var requestedOwner = config.NetworkValidationOwner.Value;
-        if (now >= _nextScanTime || _requestedRemoteOwner != requestedOwner)
-        {
-            RefreshAircraft(_fields!, requestedOwner);
-            _nextScanTime = now + ScanIntervalSeconds;
-        }
-        if (now >= _nextSampleTime)
-        {
-            SampleAircraft(_fields!);
-            _nextSampleTime = now + SampleIntervalSeconds;
         }
     }
 
-    public void Reset() => Stop(SessionState.Unresolved);
-
-    private void Stop(SessionState? nextState = null)
+    public void Reset()
     {
-        if (_state == SessionState.Active)
-        {
-            if (config.DebugLogging.Value)
-            {
-                foreach (var observed in _aircraft.Values)
-                {
-                    LogAircraftEvent("detach", observed, "|reason=disabled");
-                }
-            }
-
-            _aircraft.Clear();
-            _lastRoster = string.Empty;
-            _state = SessionState.Ready;
-        }
-
-        _state = nextState ?? _state;
+        Stop();
+        _fields = null;
+        _unavailable = false;
     }
 
-    private static NetFields ResolveFields()
+    private void Stop()
+    {
+        if (_session is not null && config.DebugLogging.Value)
+            _session.LogDetaches();
+        _session = null;
+    }
+}
+
+internal sealed record NetworkValidationFields(
+    MethodInfo AircraftPlayerGetter,
+    PropertyInfo PlayerIndex,
+    PropertyInfo PlayerAircraft,
+    PropertyInfo PlayerIsLocal,
+    FieldInfo AircraftInputs,
+    FieldInfo AirbrakeActive,
+    FieldInfo AirbrakeOpenAmount,
+    FieldInfo ControlSurfaceSplitAmount,
+    FieldInfo AfterburnerAmount)
+{
+    public static NetworkValidationFields Resolve()
     {
         if (!RuntimeCompatibility.PartFieldsResolved)
         {
@@ -122,7 +88,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         var afterburnerType = RuntimeCompatibility.JetNozzleAfterburners!.FieldType.GetElementType() ??
                               throw new InvalidOperationException("JetNozzle.afterburners is not an array.");
 
-        return new NetFields(
+        return new NetworkValidationFields(
             aircraftPlayerGetter,
             RequirePlayerProperty("PlayerIndex"),
             RequirePlayerProperty("Aircraft"),
@@ -133,8 +99,39 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
             RuntimeCompatibility.RequireField(typeof(ControlSurface), "splitAmount", typeof(float)),
             RuntimeCompatibility.RequireField(afterburnerType, "afterburnerAmount", typeof(float)));
     }
+}
 
-    private void RefreshAircraft(NetFields fields, int requestedOwner)
+internal sealed class NetworkSamplingSession(NetworkValidationFields fields, RuntimeController runtime, ManualLogSource log, float start)
+{
+    private const float ScanIntervalSeconds = 1f;
+    private const float SampleIntervalSeconds = 1f / NetworkValidationSelection.SamplesPerSecond;
+    private readonly Dictionary<int, ObservedAircraft> _aircraft = new(NetworkValidationSelection.MaximumObservedAircraft);
+    private int _requestedRemoteOwner = -1;
+    private string _lastRoster = string.Empty;
+    private float _nextScanTime = start;
+    private float _nextSampleTime = start;
+
+    public void Update(float now, int requestedOwner)
+    {
+        if (now >= _nextScanTime || _requestedRemoteOwner != requestedOwner)
+        {
+            RefreshAircraft(requestedOwner);
+            _nextScanTime = now + ScanIntervalSeconds;
+        }
+        if (now >= _nextSampleTime)
+        {
+            SampleAircraft();
+            _nextSampleTime = now + SampleIntervalSeconds;
+        }
+    }
+
+    public void LogDetaches()
+    {
+        foreach (var observed in _aircraft.Values)
+            LogAircraftEvent("detach", observed, "|reason=disabled");
+    }
+
+    private void RefreshAircraft(int requestedOwner)
     {
         if (_requestedRemoteOwner != requestedOwner)
         {
@@ -153,7 +150,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         foreach (var candidate in UnityEngine.Object.FindObjectsOfType(typeof(Aircraft)))
         {
             if ((object)candidate is not Aircraft aircraft || !RuntimeCompatibility.IsAlive(aircraft) ||
-                GetHumanOwner(fields, aircraft) is not { } human)
+                GetHumanOwner(aircraft) is not { } human)
             {
                 continue;
             }
@@ -236,7 +233,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
             $"|splitSurfaces={splitSurfaces.Length}|nozzles={nozzles.Length}");
     }
 
-    private static (int Owner, bool Local)? GetHumanOwner(NetFields fields, Aircraft aircraft)
+    private (int Owner, bool Local)? GetHumanOwner(Aircraft aircraft)
     {
         try
         {
@@ -251,19 +248,19 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         }
     }
 
-    private void SampleAircraft(NetFields fields)
+    private void SampleAircraft()
     {
         foreach (var observed in _aircraft.Values.OrderBy(observed => !observed.Local))
         {
             if (!RuntimeCompatibility.IsAlive(observed.Aircraft) ||
-                GetHumanOwner(fields, observed.Aircraft) != (observed.Owner, observed.Local))
+                GetHumanOwner(observed.Aircraft) != (observed.Owner, observed.Local))
             {
                 continue;
             }
 
             try
             {
-                LogSample(fields, observed);
+                LogSample(observed);
             }
             catch (Exception exception)
             {
@@ -276,7 +273,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         log.LogInfo($"NOD-NET|v=1|event={kind}|scope={(observed.Local ? "local" : "remote")}|owner={observed.Owner}" +
             $"|aircraft={observed.LogId}{details}");
 
-    private void LogSample(NetFields fields, ObservedAircraft observed)
+    private void LogSample(ObservedAircraft observed)
     {
         var inputs = (ControlInputs?)fields.AircraftInputs.GetValue(observed.Aircraft);
         var throttle = inputs?.throttle;
@@ -291,7 +288,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         var split = observed.SplitSurfaces.Length == 0
             ? (float?)null
             : observed.SplitSurfaces.Max(surface => Math.Abs((float)fields.ControlSurfaceSplitAmount.GetValue(surface)));
-        var afterburner = MaxAfterburnerAmount(fields, observed.Nozzles);
+        var afterburner = MaxAfterburnerAmount(observed.Nozzles);
 
         var localRuntime = observed.Local && ReferenceEquals(runtime.LocalAircraft, observed.Aircraft);
         var snapshot = runtime.DetentSnapshot;
@@ -308,7 +305,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
             $"|abHeld={(localRuntime ? Flag(snapshot.AfterburnerHeld) : "na")}");
     }
 
-    private static float? MaxAfterburnerAmount(NetFields fields, JetNozzle[] nozzles)
+    private float? MaxAfterburnerAmount(JetNozzle[] nozzles)
     {
         float? maximum = null;
         foreach (var nozzle in nozzles)
@@ -335,25 +332,6 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         string.IsNullOrWhiteSpace(value)
             ? "unknown"
             : value.Replace('|', '_').Replace('=', '_').Replace('\r', ' ').Replace('\n', ' ');
-
-    private enum SessionState
-    {
-        Unresolved,
-        Ready,
-        Active,
-        Unavailable,
-    }
-
-    private sealed record NetFields(
-        MethodInfo AircraftPlayerGetter,
-        PropertyInfo PlayerIndex,
-        PropertyInfo PlayerAircraft,
-        PropertyInfo PlayerIsLocal,
-        FieldInfo AircraftInputs,
-        FieldInfo AirbrakeActive,
-        FieldInfo AirbrakeOpenAmount,
-        FieldInfo ControlSurfaceSplitAmount,
-        FieldInfo AfterburnerAmount);
 
     private sealed record ObservedAircraft(
         Aircraft Aircraft,

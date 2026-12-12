@@ -10,6 +10,9 @@ internal static class Program
     {
         var tests = new (string Name, Action Test)[]
         {
+            ("hold clocks accumulate only positive steps", HoldClocksAccumulateOnlyPositiveSteps),
+            ("interior stops suspend both endpoints through a jump", InteriorStopsSuspendBothEndpoints),
+            ("only configured endpoints can yield", OnlyConfiguredEndpointsCanYield),
             ("approaching lower endpoint does not count", ApproachingLowerDoesNotCount),
             ("approaching upper endpoint does not count", ApproachingUpperDoesNotCount),
             ("lower unlocks at exact dwell", LowerUnlocksAtExactDwell),
@@ -188,6 +191,63 @@ internal static class Program
 
     private static EndpointDetent Upper(double milliseconds = 200)
         => new(DetentDirection.Upper, milliseconds / 1000.0, 1);
+
+    private static void HoldClocksAccumulateOnlyPositiveSteps()
+    {
+        var ends = new DetentRuntime();
+        var interior = new InteriorDetentRuntime(new[] { 0.5 }, 0, 1, 200, 0.001, 0.02);
+        interior.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Neutral));
+
+        foreach (var time in new[] { 1.0, 1.1, 1.1, 0.5, 0.55 })
+        {
+            var input = new DetentRuntimeInput(time, 1, ThrottleCommand.Increase);
+            var upper = ends.Update(input);
+            var stop = interior.Update(input);
+            True(upper.AfterburnerHeld);
+            True(stop.IsHeld);
+            Near(upper.AfterburnerElapsedSeconds, stop.ElapsedHoldSeconds);
+        }
+        Near(0.15, ends.Snapshot.AfterburnerElapsedSeconds);
+        var release = new DetentRuntimeInput(0.6, 1, ThrottleCommand.Increase);
+        False(ends.Update(release).IsHeld);
+        False(interior.Update(release).IsHeld);
+    }
+
+    private static void InteriorStopsSuspendBothEndpoints()
+    {
+        var ends = new DetentRuntime(idleHoldMilliseconds: 0);
+        var interior = new InteriorDetentRuntime(new[] { 0.4, 0.7 }, 0, 1, 200, 0.001, 0.02);
+        ends.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease), interior, true, out _);
+
+        var jump = new DetentRuntimeInput(0.1, 1, ThrottleCommand.Increase);
+        var first = ends.Update(jump, interior, true, out var stop);
+        Near(40, stop.DryPercent);
+        Equal(EndpointDetentState.Unlocked, first.IdleState);
+        Equal(EndpointDetentState.Locked, first.AfterburnerState);
+        Near(stop.SimulatedThrottle, first.SimulatedThrottle);
+
+        var second = ends.Update(jump with { SimulationTime = 0.3 }, interior, true, out stop);
+        Near(70, stop.DryPercent);
+        Near((float)stop.EffectiveThrottle, second.EffectiveThrottle);
+        Equal(EndpointDetentState.Unlocked, second.IdleState);
+        Equal(EndpointDetentState.Locked, second.AfterburnerState);
+
+        var upper = ends.Update(jump with { SimulationTime = 0.5 }, interior, true, out stop);
+        False(stop.IsHeld);
+        Equal(EndpointDetentState.Locked, upper.IdleState);
+        True(upper.AfterburnerHeld);
+        Near(0, upper.AfterburnerElapsedSeconds);
+    }
+
+    private static void OnlyConfiguredEndpointsCanYield()
+    {
+        var both = new EndpointDetents(true, true);
+        var idle = new EndpointDetents(true, false);
+        var upper = new EndpointDetents(false, true);
+        Equal((idle, upper), both.Resolve(both, upper));
+        Equal((idle, default(EndpointDetents)), idle.Resolve(both, upper));
+        Equal((default(EndpointDetents), upper), both.Resolve(upper, both));
+    }
 
     private static void ApproachingLowerDoesNotCount()
     {

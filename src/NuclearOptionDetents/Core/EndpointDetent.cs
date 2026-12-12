@@ -23,19 +23,30 @@ public readonly record struct EndpointDetentInput(
     bool CancelHold = false,
     bool Enabled = true);
 
-/// <summary>
-/// Pure state machine for one virtual endpoint detent.
-/// The dwell is accumulated from elapsed simulation time, never from update count.
-/// </summary>
+// Each hold has its own clock. A backwards step moves the baseline without subtracting progress.
+internal struct HoldTimer(double start)
+{
+    private double _lastTime = start;
+    public double Elapsed { get; private set; }
+
+    public void Advance(double now)
+    {
+        var delta = now - _lastTime;
+        _lastTime = now;
+        if (delta > 0)
+            Elapsed += delta;
+    }
+}
+
 public sealed class EndpointDetent
 {
-    private readonly DetentDirection _direction;
+    private const double ParkedValueTolerance = 0.00005;
+    private readonly bool _lower;
     private double _holdDurationSeconds;
     private double _doubleTapWindowSeconds;
     private bool _holdReleases;
     private double _tapReleaseTime = double.NaN;
-    private double _elapsedSeconds;
-    private double _lastSimulationTime;
+    private HoldTimer _hold;
     private bool _wasDisabled;
 
     public EndpointDetent(
@@ -47,7 +58,7 @@ public sealed class EndpointDetent
         double doubleTapWindowSeconds = 0,
         bool holdReleases = true)
     {
-        _direction = direction;
+        _lower = direction == DetentDirection.Lower;
         Boundary = boundary;
         Reconfigure(holdDurationSeconds, endpointEpsilon, resetHysteresis, doubleTapWindowSeconds, holdReleases);
     }
@@ -59,7 +70,7 @@ public sealed class EndpointDetent
     public bool IsLocked => State == EndpointDetentState.Locked;
     public bool IsHolding => State == EndpointDetentState.Holding;
     public bool IsUnlocked => State == EndpointDetentState.Unlocked;
-    public double ElapsedHoldSeconds => State == EndpointDetentState.Holding ? _elapsedSeconds : 0;
+    public double ElapsedHoldSeconds => IsHolding ? _hold.Elapsed : 0;
 
     /// <summary>Updates live timing settings without changing the endpoint state.</summary>
     public void Reconfigure(
@@ -76,15 +87,30 @@ public sealed class EndpointDetent
         ResetHysteresis = Math.Max(EndpointEpsilon, resetHysteresis);
     }
 
-    /// <summary>Advance the state machine by one simulation observation.</summary>
+    private ThrottleCommand Outward => _lower ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
+
+    private bool AtBoundary(double throttle, double epsilon) =>
+        _lower ? throttle <= Boundary + epsilon : throttle >= Boundary - epsilon;
+
+    internal double? Park(double requested, ThrottleCommand command, double epsilon)
+    {
+        if (IsUnlocked || !AtBoundary(requested, epsilon))
+            return null;
+
+        var limit = _lower ? Boundary + DetentRuntime.InwardOffset : Boundary - DetentRuntime.InwardOffset;
+        var alreadyParked = command == ThrottleCommand.Neutral && Math.Abs(requested - limit) <= ParkedValueTolerance;
+        if (command != Outward && !alreadyParked)
+            return null;
+
+        return SimulatedThrottleMapping.ClampPublic(_lower ? Math.Max(requested, limit) : Math.Min(requested, limit));
+    }
+
     public EndpointDetentState Update(in EndpointDetentInput input)
     {
         if (!input.Enabled)
         {
-            // Disabled detents are deliberately transparent to vanilla behavior.
-            State = EndpointDetentState.Unlocked;
             _wasDisabled = true;
-            return State;
+            return State = EndpointDetentState.Unlocked;
         }
 
         if (_wasDisabled)
@@ -93,82 +119,47 @@ public sealed class EndpointDetent
             Reset();
         }
 
-        var lower = _direction == DetentDirection.Lower;
-        var atEndpoint = lower ? input.Throttle <= Boundary + EndpointEpsilon : input.Throttle >= Boundary - EndpointEpsilon;
-        var outward = lower ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
-        var inward = lower ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
-
-        if (State == EndpointDetentState.Unlocked)
+        if (IsUnlocked)
         {
-            // Crossing back inward is always free. Relock only after the value itself
-            // has cleared the boundary hysteresis, not merely on the first reverse input.
-            var movedAway = lower
-                ? input.Throttle > Boundary + ResetHysteresis
-                : input.Throttle < Boundary - ResetHysteresis;
-            if (movedAway)
-            {
+            // Reverse input alone cannot relock the latch.
+            if (_lower ? input.Throttle > Boundary + ResetHysteresis : input.Throttle < Boundary - ResetHysteresis)
                 Reset();
-            }
-
             return State;
         }
 
-        if (input.Command == inward || !atEndpoint || input.CancelHold)
+        var inward = _lower ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
+        if (input.Command == inward || !AtBoundary(input.Throttle, EndpointEpsilon) || input.CancelHold)
         {
             Reset();
             return State;
         }
 
-        if (input.Command != outward)
+        if (input.Command != Outward)
         {
-            // Releasing a press shorter than the hold time at the stop is the first tap of a double tap.
-            if (State == EndpointDetentState.Holding)
-            {
-                _tapReleaseTime = _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime : double.NaN;
-            }
-            State = EndpointDetentState.Locked;
-            _elapsedSeconds = 0;
-            return State;
+            // Only the release frame arms the window. Further neutral frames leave it alone.
+            if (IsHolding)
+                _tapReleaseTime = _hold.Elapsed + 1e-12 < _holdDurationSeconds ? input.SimulationTime : double.NaN;
+            return State = EndpointDetentState.Locked;
         }
 
-        if (State == EndpointDetentState.Locked)
+        if (IsLocked)
         {
-            // The window runs from the first tap's release to the second press, so it does not depend on
-            // how long the first tap was held.
-            var sinceTapRelease = input.SimulationTime - _tapReleaseTime;
-            var doubleTap = _doubleTapWindowSeconds > 0 &&
-                            sinceTapRelease >= 0 &&
-                            sinceTapRelease <= _doubleTapWindowSeconds + 1e-12;
+            var sinceRelease = input.SimulationTime - _tapReleaseTime;
             _tapReleaseTime = double.NaN;
-            if (doubleTap)
-            {
-                State = EndpointDetentState.Unlocked;
-                _elapsedSeconds = 0;
-                return State;
-            }
+            if (_doubleTapWindowSeconds > 0 && sinceRelease >= 0 && sinceRelease <= _doubleTapWindowSeconds + 1e-12)
+                return State = EndpointDetentState.Unlocked;
 
+            _hold = new HoldTimer(input.SimulationTime);
             State = EndpointDetentState.Holding;
-            _elapsedSeconds = 0;
         }
         else
         {
-            var delta = input.SimulationTime - _lastSimulationTime;
-            if (delta > 0)
-            {
-                _elapsedSeconds += delta;
-            }
+            _hold.Advance(input.SimulationTime);
         }
-        _lastSimulationTime = input.SimulationTime;
 
-        // Simulation timestamps are commonly single-precision Unity values; the tiny
-        // tolerance makes an exact configured dwell deterministic at its boundary.
-        // A zero hold has no detent to wait at, so it releases even when holds do not.
-        if ((_holdReleases || _holdDurationSeconds <= 0) && _elapsedSeconds + 1e-12 >= _holdDurationSeconds)
-        {
+        // Zero dwell passes even in double-tap-only mode.
+        if ((_holdReleases || _holdDurationSeconds <= 0) && _hold.Elapsed + 1e-12 >= _holdDurationSeconds)
             State = EndpointDetentState.Unlocked;
-            _elapsedSeconds = 0;
-        }
-
         return State;
     }
 
@@ -177,7 +168,6 @@ public sealed class EndpointDetent
     {
         State = EndpointDetentState.Locked;
         _tapReleaseTime = double.NaN;
-        _elapsedSeconds = 0;
     }
 
     /// <summary>Clears a pending hold or an armed double tap, keeping an unlocked latch.</summary>

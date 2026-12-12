@@ -3,6 +3,16 @@ namespace NuclearOptionDetents.Core;
 internal readonly record struct EndpointDetents(bool Idle, bool Afterburner)
 {
     public bool Any => Idle || Afterburner;
+
+    public EndpointDetents Intersect(EndpointDetents other) =>
+        new(Idle && other.Idle, Afterburner && other.Afterburner);
+
+    public (EndpointDetents Local, EndpointDetents Yielded) Resolve(EndpointDetents confirmed, EndpointDetents claimed)
+    {
+        var configured = Intersect(confirmed);
+        var local = new EndpointDetents(configured.Idle && !claimed.Idle, configured.Afterburner && !claimed.Afterburner);
+        return (local, configured.Intersect(claimed));
+    }
 }
 
 internal enum ThrottleObserverState
@@ -74,9 +84,8 @@ internal static class RuntimeReadinessPolicy
         if (!capabilitiesKnown && !customDetentsEnabled)
             return "CAUTION - Systems not confirmed";
 
-        var idleApplies = input.Enabled.Idle && input.Confirmed.Idle && !input.Yielded.Idle;
-        var afterburnerApplies = input.Enabled.Afterburner && input.Confirmed.Afterburner && !input.Yielded.Afterburner;
-        var endpoints = (idleApplies, afterburnerApplies) switch
+        var (local, _) = input.Enabled.Resolve(input.Confirmed, input.Yielded);
+        var endpoints = local switch
         {
             (true, true) => "Detected airbrake and afterburner",
             (true, false) => "Detected airbrake",
