@@ -18,15 +18,14 @@ internal sealed class InteriorDetentRuntime
     private readonly bool[] _unlocked;
     private readonly double _displayStart;
     private readonly double _displayEnd;
-    private readonly double _holdDurationSeconds;
+    private double _holdDurationSeconds;
     private double _crossingEpsilon;
     private double _resetHysteresis;
     private double? _lastThrottle;
     private bool _preserveApproachSide;
     private int _activeIndex = -1;
     private ThrottleCommand _activeCommand;
-    private double _elapsedSeconds;
-    private double _lastSimulationTime;
+    private HoldTimer _timer;
 
     public InteriorDetentRuntime(
         IReadOnlyList<double> displayedFractions,
@@ -45,8 +44,7 @@ internal sealed class InteriorDetentRuntime
 
         _displayStart = displayStart;
         _displayEnd = displayEnd;
-        _holdDurationSeconds = Math.Max(0, holdMilliseconds) / 1000.0;
-        Reconfigure(crossingEpsilon, resetHysteresis);
+        Reconfigure(crossingEpsilon, resetHysteresis, holdMilliseconds);
         _stops = new (double, double)[displayedFractions.Count];
         _unlocked = new bool[displayedFractions.Count];
         for (var index = 0; index < displayedFractions.Count; index++)
@@ -56,8 +54,10 @@ internal sealed class InteriorDetentRuntime
         }
     }
 
-    public void Reconfigure(double crossingEpsilon, double resetHysteresis)
+    public void Reconfigure(double crossingEpsilon, double resetHysteresis, double? holdMilliseconds = null)
     {
+        if (holdMilliseconds.HasValue)
+            _holdDurationSeconds = Math.Max(0, holdMilliseconds.Value) / 1000;
         _crossingEpsilon = Math.Max(0, crossingEpsilon);
         _resetHysteresis = Math.Max(_crossingEpsilon, resetHysteresis);
     }
@@ -76,39 +76,27 @@ internal sealed class InteriorDetentRuntime
             return PassThrough(input, requested);
         }
 
-        if (_preserveApproachSide)
-        {
-            if (input.Command == ThrottleCommand.Neutral)
-            {
-                return PassThrough(input, requested);
-            }
+        if (_preserveApproachSide && input.Command == ThrottleCommand.Neutral)
+            return PassThrough(input, requested);
 
-            _preserveApproachSide = false;
-        }
-
+        _preserveApproachSide = false;
+        // During a chained hold only the parked value can rearm an earlier stop.
+        RelockClearedBoundaries(_activeIndex >= 0 ? previous : requested);
         if (_activeIndex >= 0)
         {
-            // A stop released to start this chained hold rearms once the parked throttle clears it.
-            RelockClearedBoundaries(previous);
             if (input.Command != _activeCommand)
             {
                 _preserveApproachSide = input.Command == ThrottleCommand.Neutral;
                 _lastThrottle = _preserveApproachSide
-                    ? SimulatedThrottleMapping.ClampPublic(_stops[_activeIndex].Boundary -
-                        Direction(_activeCommand) * (_crossingEpsilon + DetentRuntime.InwardOffset))
+                    ? SimulatedThrottleMapping.ClampPublic(DetentRuntime.Approach(
+                        _stops[_activeIndex].Boundary, _activeCommand, _crossingEpsilon))
                     : requested;
                 _activeIndex = -1;
                 return PassThrough(input, requested);
             }
 
-            var delta = input.SimulationTime - _lastSimulationTime;
-            _lastSimulationTime = input.SimulationTime;
-            if (delta > 0)
-            {
-                _elapsedSeconds += delta;
-            }
-
-            if (_elapsedSeconds + 1e-12 < _holdDurationSeconds)
+            _timer.Advance(input.SimulationTime);
+            if (_timer.Elapsed + 1e-12 < _holdDurationSeconds)
             {
                 return Park(input.ThrottleRange);
             }
@@ -117,17 +105,12 @@ internal sealed class InteriorDetentRuntime
             // there; no relock yet, or the stop just released could catch again.
             _unlocked[_activeIndex] = true;
         }
-        else
-        {
-            RelockClearedBoundaries(requested);
-        }
 
         _activeIndex = FindCrossedBoundary(previous, requested, input.Command);
         if (_activeIndex >= 0)
         {
             _activeCommand = input.Command;
-            _elapsedSeconds = 0;
-            _lastSimulationTime = input.SimulationTime;
+            _timer = new(input.SimulationTime);
             if (_holdDurationSeconds <= 0)
             {
                 _unlocked[_activeIndex] = true;
@@ -152,7 +135,7 @@ internal sealed class InteriorDetentRuntime
 
     private int FindCrossedBoundary(double previous, double current, ThrottleCommand command)
     {
-        var direction = Direction(command);
+        var direction = DetentRuntime.Direction(command);
         if (!(direction * (current - previous) > 0))
         {
             return -1;
@@ -169,9 +152,6 @@ internal sealed class InteriorDetentRuntime
         }
         return -1;
     }
-
-    private static int Direction(ThrottleCommand command) =>
-        command == ThrottleCommand.Increase ? 1 : command == ThrottleCommand.Decrease ? -1 : 0;
 
     private void RelockClearedBoundaries(double throttle)
     {
@@ -193,10 +173,10 @@ internal sealed class InteriorDetentRuntime
     {
         const double offset = DetentRuntime.InwardOffset;
         var (boundary, percent) = _stops[_activeIndex];
-        var approach = boundary - Direction(_activeCommand) * offset;
+        var approach = DetentRuntime.Approach(boundary, _activeCommand);
         var parked = Math.Clamp(approach, _displayStart + offset, _displayEnd - offset);
         _lastThrottle = parked;
-        return new(true, EndpointDetentState.Holding, _elapsedSeconds, percent,
+        return new(true, EndpointDetentState.Holding, _timer.Elapsed, percent,
             parked, SimulatedThrottleMapping.ToSimulated(parked, range));
     }
 

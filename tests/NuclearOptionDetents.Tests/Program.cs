@@ -1535,6 +1535,14 @@ internal static class Program
 
     private static void InteriorDetentReconfigureUpdatesThresholds()
     {
+        var timing = new InteriorDetentRuntime(new[] { 0.67 }, 0, 1, 200, 0.001, 0.02);
+        timing.Update(InteriorInput(0, 0.66, ThrottleCommand.Neutral));
+        True(timing.Update(InteriorInput(0.01, 0.68, ThrottleCommand.Increase)).IsHeld);
+        True(timing.Update(InteriorInput(0.11, 0.68, ThrottleCommand.Increase)).IsHeld);
+        timing.Reconfigure(0.001, 0.02, holdMilliseconds: 300);
+        True(timing.Update(InteriorInput(0.21, 0.68, ThrottleCommand.Increase)).IsHeld);
+        False(timing.Update(InteriorInput(0.31, 0.68, ThrottleCommand.Increase)).IsHeld);
+
         var crossing = new InteriorDetentRuntime(new[] { 0.67 }, 0, 1, 200, 0.001, 0.02);
         crossing.Update(InteriorInput(0, 0.66, ThrottleCommand.Neutral));
         crossing.Reconfigure(crossingEpsilon: 0.02, resetHysteresis: 0.05);
@@ -1563,6 +1571,11 @@ internal static class Program
 
         var first = interior.Update(InteriorInput(0.01, 0.905, ThrottleCommand.Increase));
         True(first.IsHeld);
+        var coordinated = endpoints.Update(new DetentRuntimeInput(
+            0.01, 0.905, ThrottleCommand.Increase, IdleEnabled: false), first);
+        Equal(EndpointDetentState.Locked, coordinated.AfterburnerState);
+        Equal((double)(float)first.EffectiveThrottle, coordinated.EffectiveThrottle);
+        Equal(first.SimulatedThrottle, coordinated.SimulatedThrottle);
         var whileInteriorHeld = endpoints.Update(new DetentRuntimeInput(
             0.01,
             first.EffectiveThrottle,

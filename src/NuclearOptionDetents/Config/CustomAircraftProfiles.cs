@@ -27,28 +27,17 @@ internal sealed class CustomAircraftProfiles
     public CustomAircraftProfiles(ConfigFile config)
     {
         _config = config;
-        _detectedAircraft = config.Bind(
-            EditorSection,
-            "DetectedAircraft",
-            string.Empty,
+        _detectedAircraft = config.Bind(EditorSection, "DetectedAircraft", string.Empty,
             Hidden("Aircraft IDs found in the installed catalog or during seat entry."));
         _catalog = new DetectedAircraftCatalog(_detectedAircraft.Value);
         foreach (var identity in _catalog.All)
         {
-            _profiles.Add(identity.Id, new ProfileEntries(config, identity.Id, identity.DisplayName));
+            _profiles.Add(identity.Id, BindProfile(identity.Id, identity.DisplayName));
         }
 
-        _selectedAircraft = config.Bind(
-            EditorSection,
-            "SelectedAircraftId",
-            string.Empty,
-            ModConfig.Describe(
-                "Choose an installed aircraft, then edit only that aircraft's profile.",
-                "Aircraft Profile",
-                100,
-                customDrawer: DrawEditor,
-                readOnly: null,
-                hideDefaultButton: true));
+        _selectedAircraft = config.Bind(EditorSection, "SelectedAircraftId", string.Empty,
+            ModConfig.Describe("Choose an installed aircraft, then edit only that aircraft's profile.",
+                "Aircraft Profile", 100, customDrawer: DrawEditor, readOnly: null, hideDefaultButton: true));
 
         EnsureSelection();
     }
@@ -130,11 +119,7 @@ internal sealed class CustomAircraftProfiles
         if (_selectorScroll is Vector2 scroll)
         {
             GUILayout.BeginVertical(GUI.skin.box);
-            _selectorScroll = GUILayout.BeginScrollView(
-                scroll,
-                false,
-                true,
-                GUILayout.Height(SelectorHeight));
+            _selectorScroll = GUILayout.BeginScrollView(scroll, false, true, GUILayout.Height(SelectorHeight));
             foreach (var identity in _catalog.All)
             {
                 if (GUILayout.Button(
@@ -152,7 +137,7 @@ internal sealed class CustomAircraftProfiles
 
         if (_profiles.TryGetValue(_selectedAircraft.Value, out var profile))
         {
-            DrawProfile(profile);
+            profile.Draw();
         }
         GUILayout.EndVertical();
     }
@@ -174,7 +159,7 @@ internal sealed class CustomAircraftProfiles
         var changed = _catalog.Register(id, displayName);
         if (!_profiles.TryGetValue(id, out var profile))
         {
-            profile = new ProfileEntries(_config, id, _catalog.DisplayNameFor(id));
+            profile = BindProfile(id, _catalog.DisplayNameFor(id));
             _profiles.Add(id, profile);
         }
         if (!string.Equals(profile.DisplayName.Value, displayName, StringComparison.Ordinal) &&
@@ -186,49 +171,86 @@ internal sealed class CustomAircraftProfiles
         return changed;
     }
 
-    private void DrawProfile(ProfileEntries profile)
+    private sealed record ProfileEntries(ConfigEntry<string> DisplayName, Func<CustomAirframeConfig> Read, Action Draw);
+
+    private ProfileEntries BindProfile(string id, string displayName)
     {
-        GUILayout.Space(4);
-        GUILayout.BeginHorizontal();
-        profile.Enabled.Value = GUILayout.Toggle(
-            profile.Enabled.Value,
-            new GUIContent("Enable profile", "Use these custom settings for this aircraft."));
-        GUILayout.FlexibleSpace();
-        if (GUILayout.Button(
-                new GUIContent("Reset profile", "Restore this aircraft's custom settings to their defaults."),
-                GUILayout.Width(90)))
+        var section = ProfileSectionPrefix + Uri.EscapeDataString(id);
+        var editable = new List<ConfigEntryBase>();
+        ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null)
         {
-            profile.Reset(_editBuffers);
+            var entry = _config.Bind(section, key, defaultValue, Hidden(description, range));
+            editable.Add(entry);
+            return entry;
         }
-        GUILayout.EndHorizontal();
 
-        profile.DetectEndpoints.Value = GUILayout.Toggle(
-            profile.DetectEndpoints.Value,
-            new GUIContent("Detect endpoints from gauge", "Use the throttle gauge to find airbrake and afterburner stops when no preset applies."));
+        var defaults = CustomAirframeConfig.Disabled;
+        var name = _config.Bind(section, "DisplayName", displayName, Hidden("Last observed aircraft name."));
+        var enabled = Bind("Enabled", defaults.Enabled, "Enable this custom profile.");
+        var airbrakePath = Bind("AirbrakePath", defaults.AirbrakePath, "Idle airbrake implementation.");
+        var hasAfterburner = Bind("HasAfterburner", defaults.HasAfterburner, "Whether this aircraft has afterburner.");
+        var afterburnerNozzleCount = Bind("AfterburnerNozzleCount", defaults.AfterburnerNozzleCount,
+            "Afterburner nozzle count.", new AcceptableValueRange<int>(1, 16));
+        var afterburnerStart = Bind("AfterburnerStart", defaults.AfterburnerStart,
+            "Throttle where afterburner begins.", new AcceptableValueRange<float>(0f, 1f));
+        var afterburnerEnd = Bind("AfterburnerEnd", defaults.AfterburnerEnd,
+            "Throttle where the afterburner stage ends.", new AcceptableValueRange<float>(0f, 1f));
+        var dryDetentPercentages = Bind("DryDetentPercentages", defaults.DryDetentPercentages,
+            "Cockpit percentages, comma-separated.");
+        var dryDetentHoldMilliseconds = Bind("DryDetentHoldMilliseconds", defaults.DryDetentHoldMilliseconds,
+            "Hold required to cross custom detents.", new AcceptableValueRange<int>(0, 2000));
+        var detectEndpoints = Bind("DetectEndpoints", defaults.DetectEndpoints,
+            "Find endpoint detents from the throttle gauge when no preset applies.");
 
-        GUILayout.BeginHorizontal();
-        GUILayout.Label(new GUIContent("Airbrake", "How idle airbrake is implemented."), GUILayout.Width(105));
-        profile.AirbrakePath.Value = (AirbrakePath)GUILayout.SelectionGrid(
-            (int)profile.AirbrakePath.Value,
-            new[] { "None", "Component", "Split" },
-            3,
-            GUILayout.ExpandWidth(true));
-        GUILayout.EndHorizontal();
+        CustomAirframeConfig Read() => new(enabled.Value, id, airbrakePath.Value, hasAfterburner.Value,
+            afterburnerNozzleCount.Value, afterburnerStart.Value, afterburnerEnd.Value,
+            dryDetentPercentages.Value, dryDetentHoldMilliseconds.Value, detectEndpoints.Value);
 
-        profile.HasAfterburner.Value = GUILayout.Toggle(
-            profile.HasAfterburner.Value,
-            new GUIContent("Has afterburner", "Validate an afterburner detent for this aircraft."));
-        var controlsEnabled = GUI.enabled;
-        GUI.enabled = controlsEnabled && profile.HasAfterburner.Value;
-        DrawInt("Afterburner nozzles", profile.AfterburnerNozzleCount);
-        DrawFloat("Afterburner start", profile.AfterburnerStart);
-        DrawFloat("Afterburner end", profile.AfterburnerEnd);
-        GUI.enabled = controlsEnabled;
+        void Draw()
+        {
+            GUILayout.Space(4);
+            GUILayout.BeginHorizontal();
+            Toggle(enabled, "Enable profile", "Use these custom settings for this aircraft.");
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(
+                    new GUIContent("Reset profile", "Restore this aircraft's custom settings to their defaults."),
+                    GUILayout.Width(90)))
+            {
+                foreach (var entry in editable)
+                {
+                    entry.BoxedValue = entry.DefaultValue;
+                    _editBuffers.Remove(entry);
+                }
+            }
+            GUILayout.EndHorizontal();
 
-        profile.DryDetentPercentages.Value = DrawField(
-            profile.DryDetentPercentages, "Custom detents (%)", profile.DryDetentPercentages.Value);
-        DrawInt("Detent hold (ms)", profile.DryDetentHoldMilliseconds);
+            Toggle(detectEndpoints, "Detect endpoints from gauge",
+                "Use the throttle gauge to find airbrake and afterburner stops when no preset applies.");
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(new GUIContent("Airbrake", "How idle airbrake is implemented."), GUILayout.Width(105));
+            airbrakePath.Value = (AirbrakePath)GUILayout.SelectionGrid(
+                (int)airbrakePath.Value, new[] { "None", "Component", "Split" }, 3, GUILayout.ExpandWidth(true));
+            GUILayout.EndHorizontal();
+
+            Toggle(hasAfterburner, "Has afterburner", "Validate an afterburner detent for this aircraft.");
+            var controlsEnabled = GUI.enabled;
+            GUI.enabled = controlsEnabled && hasAfterburner.Value;
+            DrawInt("Afterburner nozzles", afterburnerNozzleCount);
+            DrawFloat("Afterburner start", afterburnerStart);
+            DrawFloat("Afterburner end", afterburnerEnd);
+            GUI.enabled = controlsEnabled;
+
+            dryDetentPercentages.Value = DrawField(
+                dryDetentPercentages, "Custom detents (%)", dryDetentPercentages.Value);
+            DrawInt("Detent hold (ms)", dryDetentHoldMilliseconds);
+        }
+
+        return new(name, Read, Draw);
     }
+
+    private static void Toggle(ConfigEntry<bool> entry, string label, string tooltip) =>
+        entry.Value = GUILayout.Toggle(entry.Value, new GUIContent(label, tooltip));
 
     private void DrawInt(string label, ConfigEntry<int> entry)
     {
@@ -277,72 +299,4 @@ internal sealed class CustomAircraftProfiles
             description,
             acceptableValues,
             new ConfigurationManagerAttributes { Browsable = false });
-
-    private sealed class ProfileEntries
-    {
-        private readonly string _id;
-        private readonly List<ConfigEntryBase> _editable = new();
-        public ConfigEntry<string> DisplayName { get; }
-        public ConfigEntry<bool> Enabled { get; }
-        public ConfigEntry<AirbrakePath> AirbrakePath { get; }
-        public ConfigEntry<bool> HasAfterburner { get; }
-        public ConfigEntry<int> AfterburnerNozzleCount { get; }
-        public ConfigEntry<float> AfterburnerStart { get; }
-        public ConfigEntry<float> AfterburnerEnd { get; }
-        public ConfigEntry<string> DryDetentPercentages { get; }
-        public ConfigEntry<int> DryDetentHoldMilliseconds { get; }
-        public ConfigEntry<bool> DetectEndpoints { get; }
-
-        public ProfileEntries(ConfigFile config, string id, string displayName)
-        {
-            _id = id;
-            var section = ProfileSectionPrefix + Uri.EscapeDataString(id);
-            ConfigEntry<T> Bind<T>(string key, T defaultValue, string description, AcceptableValueBase? range = null)
-            {
-                var entry = config.Bind(section, key, defaultValue, Hidden(description, range));
-                _editable.Add(entry);
-                return entry;
-            }
-
-            var defaults = CustomAirframeConfig.Disabled;
-            DisplayName = config.Bind(section, "DisplayName", displayName, Hidden("Last observed aircraft name."));
-            Enabled = Bind("Enabled", defaults.Enabled, "Enable this custom profile.");
-            AirbrakePath = Bind("AirbrakePath", defaults.AirbrakePath, "Idle airbrake implementation.");
-            HasAfterburner = Bind("HasAfterburner", defaults.HasAfterburner, "Whether this aircraft has afterburner.");
-            AfterburnerNozzleCount = Bind("AfterburnerNozzleCount", defaults.AfterburnerNozzleCount,
-                "Afterburner nozzle count.", new AcceptableValueRange<int>(1, 16));
-            AfterburnerStart = Bind("AfterburnerStart", defaults.AfterburnerStart,
-                "Throttle where afterburner begins.", new AcceptableValueRange<float>(0f, 1f));
-            AfterburnerEnd = Bind("AfterburnerEnd", defaults.AfterburnerEnd,
-                "Throttle where the afterburner stage ends.", new AcceptableValueRange<float>(0f, 1f));
-            DryDetentPercentages = Bind("DryDetentPercentages", defaults.DryDetentPercentages,
-                "Cockpit percentages, comma-separated.");
-            DryDetentHoldMilliseconds = Bind("DryDetentHoldMilliseconds", defaults.DryDetentHoldMilliseconds,
-                "Hold required to cross custom detents.", new AcceptableValueRange<int>(0, 2000));
-            DetectEndpoints = Bind("DetectEndpoints", defaults.DetectEndpoints,
-                "Find endpoint detents from the throttle gauge when no preset applies.");
-        }
-
-        public void Reset(Dictionary<ConfigEntryBase, string> editBuffers)
-        {
-            foreach (var entry in _editable)
-            {
-                entry.BoxedValue = entry.DefaultValue;
-                editBuffers.Remove(entry);
-            }
-        }
-
-        public CustomAirframeConfig Read() =>
-            new(
-                Enabled.Value,
-                _id,
-                AirbrakePath.Value,
-                HasAfterburner.Value,
-                AfterburnerNozzleCount.Value,
-                AfterburnerStart.Value,
-                AfterburnerEnd.Value,
-                DryDetentPercentages.Value,
-                DryDetentHoldMilliseconds.Value,
-                DetectEndpoints.Value);
-    }
 }
