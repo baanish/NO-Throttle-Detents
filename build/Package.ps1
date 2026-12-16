@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$BepInExRoot,
     [Parameter(Mandatory)][string]$BepInExMitLicense,
     [Parameter(Mandatory)][string]$LgplLicense,
+    [Parameter(Mandatory)][string]$GameDir,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version
 )
 
@@ -66,6 +67,23 @@ function New-Zip([string]$Source, [string]$Destination) {
     finally { $archive.Dispose() }
 }
 
+function Read-GameVersion([string]$File, [string]$Pattern) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "Release packaging reads the game version from $File, which was not found. Point -GameDir or NUCLEAR_OPTION_DIR at a full game install." }
+    $found = @([regex]::Matches([IO.File]::ReadAllText($File, [Text.Encoding]::Latin1), $Pattern) | ForEach-Object { $_.Groups['v'].Value } | Select-Object -Unique)
+    if ($found.Count -ne 1) { throw "Expected one game version in $File, found $(if ($found) { $found -join ', ' } else { 'none' })." }
+    return $found[0]
+}
+
+$gameData = Join-Path $GameDir 'NuclearOption_Data'
+$gameVersion = Read-GameVersion (Join-Path $gameData 'globalgamemanagers') '(?<![\d.])(?<v>0\.\d+\.\d+)(?![\d.])'
+$menuVersion = Read-GameVersion (Join-Path $gameData 'level0') 'Early Access Version (?<v>0\.\d+\.\d+)(?![\d.])'
+if ($menuVersion -ne $gameVersion) { throw "The installed game's Application.version is $gameVersion, but its main menu shows $menuVersion." }
+$labels = @{ 'README.md' = 'Nuclear\s+Option\s+(?<v>\d+\.\d+\.\d+)'; 'docs\COMPATIBILITY.md' = '\| Nuclear Option version \|[^|\r\n]*?(?<v>\d+\.\d+\.\d+)' }
+foreach ($file in $labels.Keys) {
+    $declared = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $root $file)), $labels[$file]) | ForEach-Object { $_.Groups['v'].Value })
+    if (-not $declared -or ($declared -ne $gameVersion)) { throw "$file must name the installed game version $gameVersion, found $(if ($declared) { $declared -join ', ' } else { 'none' })." }
+}
+
 if (-not (Test-Path $PluginDll -PathType Leaf)) { throw "Plugin DLL not found: $PluginDll" }
 if (-not (Test-Path (Join-Path $BepInExRoot 'BepInEx\core\BepInEx.dll') -PathType Leaf)) { throw "BepInExRoot is incomplete: $BepInExRoot" }
 foreach ($license in $BepInExMitLicense, $LgplLicense) { if (-not (Test-Path $license -PathType Leaf)) { throw "Missing license: $license" } }
@@ -91,7 +109,7 @@ New-Zip $standaloneStage $standaloneZip
 
 $manifestText = [IO.File]::ReadAllText((Join-Path $root 'packaging\NOMNOM-MANIFEST.template.json'))
 $nommHash = (Get-FileHash $nommZip -Algorithm SHA256).Hash.ToLowerInvariant()
-$manifestText = $manifestText.Replace('@VERSION@', $Version).Replace('@SHA256@', $nommHash)
+$manifestText = $manifestText.Replace('@VERSION@', $Version).Replace('@SHA256@', $nommHash).Replace('@GAME_VERSION@', $gameVersion)
 if ($manifestText -match '@[A-Z0-9_]+@') { throw 'NOMNOM manifest still contains an unresolved token.' }
 [IO.File]::WriteAllText($nommManifest, $manifestText, [Text.UTF8Encoding]::new($false))
 

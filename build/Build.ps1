@@ -141,7 +141,7 @@ $lgpl = Join-Path $cache 'LGPL-2.1.txt'
 [void](Get-VerifiedDownload 'https://raw.githubusercontent.com/BepInEx/BepInEx/v5.4.23.5/LICENSE' $bepLicense $bepLicenseSha256)
 [void](Get-VerifiedDownload 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt' $lgpl $lgplSha256)
 & (Join-Path $PSScriptRoot 'Package.ps1') -RootDir $root -PluginDll $pluginDll -BepInExRoot $bepRoot `
-    -BepInExMitLicense $bepLicense -LgplLicense $lgpl -Version $version
+    -BepInExMitLicense $bepLicense -LgplLicense $lgpl -GameDir $resolvedGame -Version $version
 if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 
 Write-Host 'Build complete.'
