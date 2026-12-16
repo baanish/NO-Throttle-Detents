@@ -25,7 +25,7 @@
       "version": "@VERSION@",
       "category": "release",
       "type": "plugin",
-      "gameVersion": "0.34.2",
+      "gameVersion": "0.34.6",
       "downloadUrl": "https://github.com/baanish/NO-Throttle-Detents/releases/download/v@VERSION@/NuclearOptionDetents-v@VERSION@-nomm.zip",
       "hash": "sha256:@SHA256@"
     }
