@@ -76,14 +76,14 @@ function Get-DotNet {
     return $local
 }
 
-function Get-VerifiedDownload([string]$Uri, [string]$Destination, [string]$Sha256) {
+function Get-VerifiedDownload([string]$Uri, [string]$Destination, [string]$Sha256, [string]$FallbackUri = $Uri) {
     New-Item -ItemType Directory -Force -Path (Split-Path $Destination) | Out-Null
     if (Test-Path $Destination -PathType Leaf) {
         if ((Get-FileHash $Destination -Algorithm SHA256).Hash -ne $Sha256) { Remove-Item $Destination -Force }
     }
     if (-not (Test-Path $Destination -PathType Leaf)) {
         try { Invoke-WebRequest $Uri -OutFile $Destination }
-        catch { Invoke-WebRequest $Uri -OutFile $Destination }
+        catch { Invoke-WebRequest $FallbackUri -OutFile $Destination }
     }
     $actual = (Get-FileHash $Destination -Algorithm SHA256).Hash
     if ($actual -ne $Sha256) { throw "SHA-256 mismatch for $Destination (expected $Sha256, got $actual)." }
@@ -139,7 +139,7 @@ if (-not (Test-Path $pluginDll -PathType Leaf)) { throw 'Release build did not p
 $bepLicense = Join-Path $cache "BepInEx-LICENSE-v$bepVersion.txt"
 $lgpl = Join-Path $cache 'LGPL-2.1.txt'
 [void](Get-VerifiedDownload 'https://raw.githubusercontent.com/BepInEx/BepInEx/v5.4.23.5/LICENSE' $bepLicense $bepLicenseSha256)
-[void](Get-VerifiedDownload 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt' $lgpl $lgplSha256)
+[void](Get-VerifiedDownload 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt' $lgpl $lgplSha256 'https://ftp.gnu.org/gnu/Licenses/lgpl-2.1.txt')
 & (Join-Path $PSScriptRoot 'Package.ps1') -RootDir $root -PluginDll $pluginDll -BepInExRoot $bepRoot `
     -BepInExMitLicense $bepLicense -LgplLicense $lgpl -Version $version
 if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
