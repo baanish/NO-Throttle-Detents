@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Supports Nuclear Option 0.35. This build does not load on 0.34.6.
+- Shows the detent label under the throttle gauge on the 3D HUD, the game's default HUD in 0.35.
+- Custom detents work on the C-75 Mercator, whose throttle gauge has no percentage regions.
+- Automated in-game checks on Nuclear Option 0.35, Steam build 27462665, flew the KR-67 Ifrit, FS-20 Vortex, F-4E Phantom II 1.1.5 with Blueprinter 2.2.0, and C-75 Mercator. Buttons and relative axes reached the full dry and idle stops with PauelsRandomFixes absent, its endpoint detents off, and its endpoint detents on, and passed into afterburner in the Ifrit and Vortex. The checks covered live ownership changes, absolute-axis bypass, double-tap-only hold, valid, dry-only, and invalid profiles, a 67% custom stop on the C-75, and the 3D HUD label. The F-4E 1.1.5 afterburner does not light on 0.35 with or without Detents, so its pass into afterburner was not checked. Physical controllers and multiplayer were not tested.
+
 ## 0.7.0
 
 - Restores detents with PauelsRandomFixes' `ThrottleInputFix`.
