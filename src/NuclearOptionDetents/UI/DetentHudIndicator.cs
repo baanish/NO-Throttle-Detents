@@ -2,6 +2,7 @@ using System.Reflection;
 using HarmonyLib;
 using NuclearOptionDetents.Compatibility;
 using NuclearOptionDetents.Core;
+using NuclearOption.PhysicalHUD;
 using TMPro;
 using UnityEngine;
 
@@ -10,6 +11,8 @@ namespace NuclearOptionDetents.UI;
 /// <summary>
 /// Draws the detent line under the HUD throttle gauge by cloning the gauge's own label, so the text
 /// inherits the game's font, material, and color instead of hardcoding a style that HUD changes would break.
+/// The game shows either the 3D HUD's PhysicalThrottleGauge or the legacy canvas ThrottleGauge,
+/// so the line follows whichever gauge label is active.
 /// The clone is owned by this class: every failure path destroys it rather than leaving an orphan on the HUD.
 /// </summary>
 internal sealed class DetentHudIndicator(RuntimeController runtime)
@@ -17,15 +20,17 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
     private const float DisplayRangeRetrySeconds = 0.25f;
     private static readonly FieldInfo? ThrottleLabelField =
         AccessTools.DeclaredField(typeof(ThrottleGauge), "throttleLabel");
+    private static readonly FieldInfo? PhysicalThrottleLabelField =
+        AccessTools.DeclaredField(typeof(PhysicalThrottleGauge), "throttleLabel");
 
     private FlightHud? _hud;
     private Aircraft? _displayAircraft;
     private ThrottleGauge? _displayGauge;
     private float _nextDisplayRangeProbeTime;
-    private Transform? _hudCenter;
-    private TextMeshProUGUI? _sourceLabel;
+    private Transform? _anchor;
+    private TMP_Text? _sourceLabel;
     private GameObject? _indicatorObject;
-    private TextMeshProUGUI? _indicatorLabel;
+    private TMP_Text? _indicatorLabel;
     private DetentIndicator _lastIndicator;
     private (TMP_FontAsset Font, Material Material, Color Color, FontStyles Style, float Size, Vector3 Scale)? _lastStyle;
 
@@ -113,7 +118,7 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
         _displayAircraft = null;
         _displayGauge = null;
         _nextDisplayRangeProbeTime = 0f;
-        _hudCenter = null;
+        _anchor = null;
         _sourceLabel = null;
         _indicatorObject = null;
         _indicatorLabel = null;
@@ -124,32 +129,46 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
     /// <summary>Rebuilds the clone whenever any cached HUD object has been destroyed or replaced; false means the HUD is not ready and nothing should be drawn.</summary>
     private bool EnsureLabel(FlightHud hud)
     {
-        if (ReferenceEquals(_hud, hud) && _hudCenter != null && _sourceLabel != null &&
-            _indicatorObject != null && _indicatorLabel != null)
+        if (ReferenceEquals(_hud, hud) && _anchor != null && _sourceLabel != null &&
+            _sourceLabel.gameObject.activeInHierarchy && _indicatorObject != null && _indicatorLabel != null)
         {
             return true;
         }
 
+        TMP_Text? source = null;
+        Transform? anchor = null;
         var gauge = hud.GetComponentInChildren<ThrottleGauge>(true);
-        if (gauge == null ||
-            ThrottleLabelField?.GetValue(gauge) is not TextMeshProUGUI source || source == null)
+        if (gauge != null && ThrottleLabelField?.GetValue(gauge) is TextMeshProUGUI legacy && legacy != null &&
+            legacy.gameObject.activeInHierarchy)
+        {
+            source = legacy;
+            anchor = hud.GetHUDCenter();
+        }
+        else if (SceneSingleton<PhysicalHUDRoot>.i is { } physicalHud && physicalHud != null &&
+                 physicalHud.GetComponentInChildren<PhysicalThrottleGauge>() is { } physicalGauge &&
+                 PhysicalThrottleLabelField?.GetValue(physicalGauge) is TextMeshPro physical && physical != null)
+        {
+            source = physical;
+            anchor = physical.transform.parent;
+        }
+
+        if (source == null || anchor == null)
         {
             return false;
         }
 
-        var hudCenter = hud.GetHUDCenter();
-        if (hudCenter == null)
+        if (ReferenceEquals(_hud, hud) && ReferenceEquals(_sourceLabel, source) && _indicatorObject != null && _indicatorLabel != null)
         {
-            return false;
+            return true;
         }
 
         Reset();
         _hud = hud;
-        _hudCenter = hudCenter;
+        _anchor = anchor;
         _sourceLabel = source;
-        _indicatorObject = UnityEngine.Object.Instantiate(source.gameObject, hudCenter);
+        _indicatorObject = UnityEngine.Object.Instantiate(source.gameObject, anchor);
         _indicatorObject.name = "NuclearOptionDetents_HudIndicator";
-        _indicatorLabel = _indicatorObject.GetComponent<TextMeshProUGUI>();
+        _indicatorLabel = _indicatorObject.GetComponent<TMP_Text>();
         if (_indicatorLabel == null)
         {
             Reset();
@@ -160,16 +179,19 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
         _indicatorLabel.enabled = true;
         _indicatorLabel.richText = false;
         _indicatorLabel.enableAutoSizing = false;
-        _indicatorLabel.enableWordWrapping = false;
+        _indicatorLabel.textWrappingMode = TextWrappingModes.NoWrap;
         _indicatorLabel.overflowMode = TextOverflowModes.Overflow;
         _indicatorLabel.alignment = TextAlignmentOptions.Center;
 
-        var rect = _indicatorObject.GetComponent<RectTransform>();
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(300f, 60f);
-        _indicatorObject.transform.localRotation = Quaternion.identity;
+        if (source is TextMeshProUGUI)
+        {
+            var rect = _indicatorObject.GetComponent<RectTransform>();
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(300f, 60f);
+            _indicatorObject.transform.localRotation = Quaternion.identity;
+        }
         return true;
     }
 
@@ -183,7 +205,8 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
         var material = source.fontSharedMaterial;
         var color = source.color;
         var fontStyle = source.fontStyle;
-        var fontSize = Mathf.Max(12f, source.fontSize * 0.65f);
+        var physical = source is TextMeshPro;
+        var fontSize = physical ? source.fontSize * 0.65f : Mathf.Max(12f, source.fontSize * 0.65f);
         var sourceScale = source.transform.localScale;
         if (_lastStyle is not { } last || !ReferenceEquals(last.Font, font) || !ReferenceEquals(last.Material, material) ||
             last.Color != color || last.Style != fontStyle || last.Size != fontSize || last.Scale != sourceScale)
@@ -197,8 +220,9 @@ internal sealed class DetentHudIndicator(RuntimeController runtime)
             _lastStyle = (font, material, color, fontStyle, fontSize, sourceScale);
         }
 
-        var sourcePosition = _hudCenter!.InverseTransformPoint(source.transform.position);
-        var labelPosition = sourcePosition + new Vector3(0f, -Mathf.Max(22f, fontSize), 0f);
+        var sourcePosition = _anchor!.InverseTransformPoint(source.transform.position);
+        var drop = physical ? source.rectTransform.rect.height * source.transform.localScale.y : Mathf.Max(22f, fontSize);
+        var labelPosition = sourcePosition + new Vector3(0f, -drop, 0f);
         if (label.transform.localPosition != labelPosition)
         {
             label.transform.localPosition = labelPosition;

@@ -7,11 +7,11 @@ targets, run `pwsh ./build/Build.ps1`, and flight-check the mod.
 
 | Item | Value |
 | --- | --- |
-| Nuclear Option version | `Application.version` 0.34.6 |
-| Steam build ID | 26327221 |
-| Unity version | 2022.3.62f2 |
-| `Assembly-CSharp.dll` SHA-256 | `BABDD626BBAB5F01E6C244150C1E77C57C131EE86967214E2E5CED6D813C2BCE` |
-| `Assembly-CSharp.dll` MVID | `9e552383-bd56-40dc-8fe7-51f1744515e4` |
+| Nuclear Option version | `Application.version` 0.35 |
+| Steam build ID | 27462665 |
+| Unity version | 6000.3.28f1 |
+| `Assembly-CSharp.dll` SHA-256 | `2E349543E8B0310FE0D0B3CFD8B8E2FE151EC8B2E036D4AE7D320EC450420A3F` |
+| `Assembly-CSharp.dll` MVID | `69548525-910b-4727-8778-bcce0119502d` |
 
 ## Patched methods
 
@@ -46,6 +46,7 @@ targets, run `pwsh ./build/Build.ps1`, and flight-check the mod.
 - PlayerSettings throttle-negative field: `System.Boolean PlayerSettings::throttleUseNegative`
 - Flight HUD center: `UnityEngine.Transform FlightHud::GetHUDCenter()`
 - Flight HUD throttle label: `TMPro.TextMeshProUGUI ThrottleGauge::throttleLabel`
+- 3D HUD throttle label: `NuclearOption.PhysicalHUD.PhysicalHUDRoot` scene singleton -> `TMPro.TextMeshPro NuclearOption.PhysicalHUD.PhysicalThrottleGauge::throttleLabel`
 - Flight HUD percentage regions: `ThrottleGauge/ThrottleRegion[] ThrottleGauge::throttleRegions` -> `showPercent`, `start`, and `end`
 
 Network Validation also reads, only while both diagnostic switches are on:
