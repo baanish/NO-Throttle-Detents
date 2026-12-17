@@ -82,7 +82,8 @@ boundary is the only way it delays one.
 ## Custom detents follow the throttle gauge's percentages
 
 Custom detents use the percentage range the aircraft's `ThrottleGauge`
-displays, so the hold label and the gauge agree. They stop crossings in either
+displays, so the hold label and the gauge agree; a gauge with no percentage
+regions, like the C-75's, displays the whole throttle travel. They stop crossings in either
 direction and track release state per position, so nearby positions cannot
 mask one another. Each profile matches one exact `UnitDefinition.jsonKey`, and
 a malformed list disables that aircraft's custom detents.

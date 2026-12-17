@@ -49,6 +49,12 @@ internal static class ThrottleGaugeData
             return false;
         }
 
+        // A gauge without regions, such as the C-75's, shows the whole throttle travel as 0 to 100%.
+        if (regions.Length == 0)
+        {
+            return true;
+        }
+
         foreach (var region in regions)
         {
             if (region is not null && ShowPercentField?.GetValue(region) is true &&
