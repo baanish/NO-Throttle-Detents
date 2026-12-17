@@ -150,7 +150,7 @@ internal sealed class NetworkValidationObserver(ModConfig config, RuntimeControl
         int? localOwner = null;
         Aircraft? remote = null;
         var runtimeLocal = runtime.LocalAircraft;
-        foreach (var candidate in UnityEngine.Object.FindObjectsOfType(typeof(Aircraft)))
+        foreach (var candidate in UnityEngine.Object.FindObjectsByType(typeof(Aircraft), FindObjectsSortMode.InstanceID))
         {
             if ((object)candidate is not Aircraft aircraft || !RuntimeCompatibility.IsAlive(aircraft) ||
                 GetHumanOwner(fields, aircraft) is not { } human)

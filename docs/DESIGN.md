@@ -138,8 +138,9 @@ ownership again when Harmony changes the throttle method's patch list.
 
 ## The HUD indicator mirrors the hold
 
-The indicator clones the game's throttle-label style below the flight HUD's
-throttle gauge. It shows only while a hold parks the throttle, and disappears
+The indicator clones the game's throttle-label style below the active HUD's
+throttle gauge: the 3D HUD's gauge by default, or the legacy flight HUD's
+gauge when that one shows. It shows only while a hold parks the throttle, and disappears
 on release, bypass, or reset. A render failure disables the indicator and
 leaves the detents running.
 

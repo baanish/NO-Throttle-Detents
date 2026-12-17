@@ -75,10 +75,10 @@ function Read-GameVersion([string]$File, [string]$Pattern) {
 }
 
 $gameData = Join-Path $GameDir 'NuclearOption_Data'
-$gameVersion = Read-GameVersion (Join-Path $gameData 'globalgamemanagers') '(?<![\d.])(?<v>0\.\d+\.\d+)(?![\d.])'
-$menuVersion = Read-GameVersion (Join-Path $gameData 'level0') 'Early Access Version (?<v>0\.\d+\.\d+)(?![\d.])'
-if ($menuVersion -ne $gameVersion) { throw "The installed game's Application.version is $gameVersion, but its main menu shows $menuVersion." }
-$labels = @{ 'README.md' = 'Nuclear\s+Option\s+(?<v>\d+\.\d+\.\d+)'; 'docs\COMPATIBILITY.md' = '\| Nuclear Option version \|[^|\r\n]*?(?<v>\d+\.\d+\.\d+)' }
+$gameVersion = Read-GameVersion (Join-Path $gameData 'level1') 'Early Access Version (?<v>0\.\d+(?:\.\d+)?)(?![\d.])'
+$settingsText = [IO.File]::ReadAllText((Join-Path $gameData 'globalgamemanagers'), [Text.Encoding]::Latin1)
+if ($settingsText -notmatch "(?<![\d.])$([regex]::Escape($gameVersion))(?![\d.])") { throw "The installed game's main menu shows $gameVersion, but globalgamemanagers does not hold that Application.version." }
+$labels = @{ 'README.md' = 'Nuclear\s+Option\s+(?<v>\d+\.\d+(?:\.\d+)?)'; 'docs\COMPATIBILITY.md' = '\| Nuclear Option version \|[^|\r\n]*?(?<v>\d+\.\d+(?:\.\d+)?)' }
 foreach ($file in $labels.Keys) {
     $declared = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $root $file)), $labels[$file]) | ForEach-Object { $_.Groups['v'].Value })
     if (-not $declared -or ($declared -ne $gameVersion)) { throw "$file must name the installed game version $gameVersion, found $(if ($declared) { $declared -join ', ' } else { 'none' })." }
