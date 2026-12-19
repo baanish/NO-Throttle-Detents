@@ -11,6 +11,9 @@ public enum ThrottleCommand
 /// <summary>Converts Rewired's raw Increase/Decrease input into detent intent.</summary>
 public static class ThrottleCommands
 {
+    internal static int Direction(this ThrottleCommand command) =>
+        command == ThrottleCommand.Increase ? 1 : command == ThrottleCommand.Decrease ? -1 : 0;
+
     /// <summary>The game's own throttle input deadzone.</summary>
     public const float VanillaInputDeadzone = 0.1f;
 
