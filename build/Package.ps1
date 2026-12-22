@@ -22,7 +22,6 @@ $dist = Join-Path $root 'dist'
 $nommZip = Join-Path $dist "NuclearOptionDetents-v$Version-nomm.zip"
 $pluginZip = Join-Path $dist "NuclearOptionDetents-v$Version-plugin-only.zip"
 $standaloneZip = Join-Path $dist "NuclearOptionDetents-v$Version-standalone-fresh-install-win-x64.zip"
-$nommManifest = Join-Path $dist 'NuclearOptionDetents.nomnom.json'
 
 function Copy-Versioned([string]$Source, [string]$Destination) {
     $text = [IO.File]::ReadAllText($Source)
@@ -107,12 +106,6 @@ New-Zip $pluginStage $pluginZip
 New-Zip $standaloneStage $standaloneZip
 & (Join-Path $PSScriptRoot 'Validate-Packages.ps1') -NommZip $nommZip -PluginOnlyZip $pluginZip -StandaloneZip $standaloneZip
 
-$manifestText = [IO.File]::ReadAllText((Join-Path $root 'packaging\NOMNOM-MANIFEST.template.json'))
-$nommHash = (Get-FileHash $nommZip -Algorithm SHA256).Hash.ToLowerInvariant()
-$manifestText = $manifestText.Replace('@VERSION@', $Version).Replace('@SHA256@', $nommHash).Replace('@GAME_VERSION@', $gameVersion)
-if ($manifestText -match '@[A-Z0-9_]+@') { throw 'NOMNOM manifest still contains an unresolved token.' }
-[IO.File]::WriteAllText($nommManifest, $manifestText, [Text.UTF8Encoding]::new($false))
-
 $checksumPath = Join-Path $dist 'SHA256SUMS.txt'
 $checksumLines = @(
     Get-ChildItem -LiteralPath $dist -Filter '*.zip' |
@@ -123,5 +116,4 @@ $checksumLines = @(
 Write-Output "Created $pluginZip"
 Write-Output "Created $standaloneZip"
 Write-Output "Created $nommZip"
-Write-Output "Created $nommManifest"
 Write-Output "Created $checksumPath"
