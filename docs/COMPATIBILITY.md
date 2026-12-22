@@ -7,11 +7,11 @@ targets, run `pwsh ./build/Build.ps1`, and flight-check the mod.
 
 | Item | Value |
 | --- | --- |
-| Nuclear Option version | `Application.version` 0.35 |
-| Steam build ID | 27462665 |
+| Nuclear Option version | 0.35.3 on the main menu, `Application.version` 0.35 |
+| Steam build ID | 27560655 |
 | Unity version | 6000.3.28f1 |
-| `Assembly-CSharp.dll` SHA-256 | `2E349543E8B0310FE0D0B3CFD8B8E2FE151EC8B2E036D4AE7D320EC450420A3F` |
-| `Assembly-CSharp.dll` MVID | `69548525-910b-4727-8778-bcce0119502d` |
+| `Assembly-CSharp.dll` SHA-256 | `716C1218C0DE83DA54AED06AE0A4919E8BBAD53916B88112AF3E221C90EB73F6` |
+| `Assembly-CSharp.dll` MVID | `1250a40f-09b9-4b1c-b882-26b06bb30b6d` |
 
 ## Patched methods
 
