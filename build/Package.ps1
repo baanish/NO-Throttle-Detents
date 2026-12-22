@@ -76,7 +76,9 @@ function Read-GameVersion([string]$File, [string]$Pattern) {
 $gameData = Join-Path $GameDir 'NuclearOption_Data'
 $gameVersion = Read-GameVersion (Join-Path $gameData 'level1') 'Early Access Version (?<v>0\.\d+(?:\.\d+)?)(?![\d.])'
 $settingsText = [IO.File]::ReadAllText((Join-Path $gameData 'globalgamemanagers'), [Text.Encoding]::Latin1)
-if ($settingsText -notmatch "(?<![\d.])$([regex]::Escape($gameVersion))(?![\d.])") { throw "The installed game's main menu shows $gameVersion, but globalgamemanagers does not hold that Application.version." }
+# A game patch can update only the menu, so Application.version may differ in the patch number.
+$gameMinor = $gameVersion -replace '^(\d+\.\d+)\.\d+$', '$1'
+if ($settingsText -notmatch "(?<![\d.])$([regex]::Escape($gameMinor))(?:\.\d+)?(?![\d.])") { throw "The installed game's main menu shows $gameVersion, but globalgamemanagers does not hold a $gameMinor Application.version." }
 $labels = @{ 'README.md' = 'Nuclear\s+Option\s+(?<v>\d+\.\d+(?:\.\d+)?)'; 'docs\COMPATIBILITY.md' = '\| Nuclear Option version \|[^|\r\n]*?(?<v>\d+\.\d+(?:\.\d+)?)' }
 foreach ($file in $labels.Keys) {
     $declared = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $root $file)), $labels[$file]) | ForEach-Object { $_.Groups['v'].Value })

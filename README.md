@@ -156,9 +156,11 @@ networking, weapons, or other players' aircraft.
 ## Testing status
 
 This is a prototype. Each release in [CHANGELOG.md](CHANGELOG.md) records
-its manual checks and the game build they ran on. The latest checks were on Nuclear
-Option 0.35, Steam build 27462665. A game update can break the throttle
-patch. If it does, the mod logs the failure and leaves the throttle vanilla.
+its manual checks and the game build they ran on. The latest checks were on Steam
+build 27462665. The game code the mod uses was last inspected in Nuclear
+Option 0.35.3, Steam build 27560655, which has not been flight-checked. A
+game update can break the throttle patch. If it does, the mod logs the
+failure and leaves the throttle vanilla.
 
 ## Uninstall
 
