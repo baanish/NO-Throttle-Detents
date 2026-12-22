@@ -21,8 +21,9 @@ add infrastructure to make a prototype look production-ready.
 3. Flight-test behavior changes in the installed game; `-Install` copies the
    built plugin into the game, waiting for the game to close. Record what was tested,
    with the game build and aircraft, in the release's changelog entry.
-4. For NOMM version updates, publish a GitHub release with the flat `-nomm.zip`
-   as its first asset. Verify the published asset order and SHA-256.
+4. For NOMM version updates, publish a GitHub release with only the three zips
+   and `SHA256SUMS.txt` from `dist/`, the flat `-nomm.zip` as its first asset.
+   Verify the published asset order and SHA-256.
    The existing listing has `autoUpdateArtifacts = "True"`; NOMNOM's
    [hourly updater](https://github.com/KopterBuzz/NOMNOM/blob/main/.github/workflows/hourly_update.yml)
    imports newer release versions using the first asset's URL and digest.
