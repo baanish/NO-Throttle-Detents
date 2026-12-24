@@ -156,11 +156,12 @@ networking, weapons, or other players' aircraft.
 ## Testing status
 
 This is a prototype. Each release in [CHANGELOG.md](CHANGELOG.md) records
-its manual checks and the game build they ran on. The latest checks were on Steam
-build 27462665. The game code the mod uses was last inspected in Nuclear
-Option 0.35.3, Steam build 27560655, which has not been flight-checked. A
-game update can break the throttle patch. If it does, the mod logs the
-failure and leaves the throttle vanilla.
+its manual checks and the game build they ran on. The last full set was
+on Steam build 27462665. On Nuclear Option 0.35.4, Steam build 27635720,
+v0.8.0 has had one automated flight in the FS-12 Revoker, with longer hold
+times than the defaults: the mod loaded, and the afterburner and airbrake
+detents each held and then released. A game update can break the throttle
+patch. If it does, the mod logs the failure and leaves the throttle vanilla.
 
 ## Uninstall
 
