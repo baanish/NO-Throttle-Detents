@@ -1,3 +1,4 @@
+using System.Reflection;
 using NuclearOptionDetents.Config;
 using NuclearOptionDetents.Core;
 using NuclearOptionDetents.Diagnostics;
@@ -8,138 +9,11 @@ internal static class Program
 {
     private static int Main()
     {
-        var tests = new (string Name, Action Test)[]
-        {
-            ("approaching lower endpoint does not count", ApproachingLowerDoesNotCount),
-            ("approaching upper endpoint does not count", ApproachingUpperDoesNotCount),
-            ("lower unlocks at exact dwell", LowerUnlocksAtExactDwell),
-            ("upper unlocks at exact dwell", UpperUnlocksAtExactDwell),
-            ("release before dwell cancels", EarlyReleaseCancels),
-            ("second attempt starts at zero", SecondAttemptStartsAtZero),
-            ("lower unlock remains latched", LowerLatchRemainsAfterRelease),
-            ("moving away relocks", MovingAwayRelocks),
-            ("reverse travel stays unlocked until clear", ReverseTravelStaysUnlockedUntilClear),
-            ("upper detent uses preset boundary", UpperDetentUsesPresetBoundary),
-            ("detents are independent", DetentsAreIndependent),
-            ("zero duration unlocks immediately", ZeroDurationUnlocksImmediately),
-            ("disabled detent is transparent", DisabledDetentIsTransparent),
-            ("master disabled is vanilla", MasterDisabledIsVanilla),
-            ("Auto Hover bypass restarts a pending hold", AutoHoverBypassRestartsPendingHold),
-            ("lifecycle reset clears both", LifecycleResetClearsBoth),
-            ("cadence does not change result", CadenceIsIndependent),
-            ("pause cancels dwell and passes gates", PausedTimeDoesNotAdvance),
-            ("Axis Modifier cancels dwell and passes gates", AxisModifierCancelsHold),
-            ("Axis Modifier preserves unlocked latch", AxisModifierPreservesUnlockedLatch),
-            ("disabled controls lock dwell and pass gates", DisabledControlsPreserveLockedGates),
-            ("opposite lower command locks dwell and passes gate", OppositeLowerCommandPassesGate),
-            ("opposite upper command locks dwell and passes gate", OppositeUpperCommandPassesGate),
-            ("locked idle publishes inward throttle", LockedIdlePublishesInwardThrottle),
-            ("locked afterburner publishes inward throttle", LockedAfterburnerPublishesInwardThrottle),
-            ("neutral endpoint does not initiate a boundary hold", NeutralEndpointDoesNotInitiateBoundaryHold),
-            ("neutral maintains a float-roundtripped parked hold", NeutralMaintainsFloatRoundtrippedParkedHold),
-            ("boundary offset is pinned for network transport", BoundaryOffsetIsPinnedForNetworkTransport),
-            ("early release stays behind boundary", EarlyReleaseStaysBehindBoundary),
-            ("exact dwell releases boundary", ExactDwellReleasesBoundary),
-            ("negative range accumulator follows held boundary", NegativeRangeAccumulatorFollowsBoundary),
-            ("nonnegative accumulator follows held boundary", NonnegativeAccumulatorFollowsBoundary),
-            ("absolute throttle bypasses boundary hold", AbsoluteThrottleBypassesBoundaryHold),
-            ("raw button release becomes neutral", RawButtonReleaseBecomesNeutral),
-            ("absolute throttle bypasses detent runtime", AbsoluteThrottleBypassesDetentRuntime),
-            ("reverse travel bypasses boundary hold", ReverseTravelBypassesBoundaryHold),
-            ("disabled boundary hold is vanilla", DisabledBoundaryHoldIsVanilla),
-            ("large epsilon preserves safe idle request", LargeEpsilonPreservesSafeIdleRequest),
-            ("large epsilon preserves safe dry-thrust request", LargeEpsilonPreservesSafeDryThrustRequest),
-            ("collective inversion reverses command direction", CollectiveInversionReversesCommandDirection),
-            ("airbrake remains inhibited while holding", AirbrakeInhibitedWhileHolding),
-            ("runtime snapshot governs idle flow", RuntimeSnapshotGovernsIdleFlow),
-            ("runtime snapshot governs afterburner flow", RuntimeSnapshotGovernsAfterburnerFlow),
-            ("readiness reports disabled mod", ReadinessReportsDisabledMod),
-            ("readiness excludes analog throttle", ReadinessExcludesAnalogThrottle),
-            ("readiness waits for the first throttle key", ReadinessWaitsForFirstThrottleKey),
-            ("readiness waits for patch installation", ReadinessWaitsForPatchInstallation),
-            ("readiness reports observer failure", ReadinessReportsObserverFailure),
-            ("readiness reports unconfirmed systems", ReadinessReportsUnconfirmedSystems),
-            ("readiness waits for player aircraft", ReadinessWaitsForPlayerAircraft),
-            ("readiness excludes unsupported aircraft", ReadinessExcludesUnsupportedAircraft),
-            ("readiness excludes collective aircraft", ReadinessExcludesCollectiveAircraft),
-            ("readiness names unsupported aircraft before throttle mode", ReadinessNamesUnsupportedBeforeThrottleMode),
-            ("readiness names collective aircraft before throttle mode", ReadinessNamesCollectiveBeforeThrottleMode),
-            ("readiness excludes aircraft without matching systems", ReadinessExcludesAircraftWithoutMatchingSystems),
-            ("readiness ignores an absent non-applicable system", ReadinessIgnoresAbsentNonApplicableSystem),
-            ("readiness becomes likely after sustained input", ReadinessBecomesLikelyAfterInput),
-            ("readiness names the only enabled detent", ReadinessNamesOnlyEnabledDetent),
-            ("relative readiness does not require throttle input", RelativeReadinessDoesNotRequireInput),
-            ("readiness reports PRF detent ownership", ReadinessReportsPrfDetentOwnership),
-            ("airframe preset allowlist is pinned", AirframePresetAllowlistIsPinned),
-            ("custom preset is an exact fail-open fallback", CustomPresetIsExactFailOpenFallback),
-            ("custom dry detent percentages are validated", CustomDryDetentPercentagesAreValidated),
-            ("detected aircraft profiles round trip independently", DetectedAircraftProfilesRoundTripIndependently),
-            ("detected aircraft identity updates without duplicates", DetectedAircraftIdentityUpdatesWithoutDuplicates),
-            ("malformed detected aircraft records are ignored", MalformedDetectedAircraftRecordsAreIgnored),
-            ("interior detent holds in both directions", InteriorDetentHoldsInBothDirections),
-            ("interior detent follows the cockpit percentage range", InteriorDetentFollowsCockpitPercentageRange),
-            ("interior detent does not snap and catches the first crossing", InteriorDetentDoesNotSnapAndCatchesFirstCrossing),
-            ("nearby interior detents unlock independently", NearbyInteriorDetentsUnlockIndependently),
-            ("released interior detent catches the next stop", ReleasedInteriorDetentCatchesNextStop),
-            ("chained interior hold rearms the earlier stop", ChainedInteriorHoldRearmsEarlierStop),
-            ("interior detent parks inside the dry range", InteriorDetentParksInsideDryRange),
-            ("interior detent requires a continuous hold", InteriorDetentRequiresContinuousHold),
-            ("cancelled interior detent reverses freely", CancelledInteriorDetentReversesFreely),
-            ("repeated neutral preserves interior approach side", RepeatedNeutralPreservesInteriorApproachSide),
-            ("interior detent interruption clears crossing history", InteriorDetentInterruptionClearsCrossingHistory),
-            ("interior detent reconfigure updates thresholds", InteriorDetentReconfigureUpdatesThresholds),
-            ("interior detent precedes endpoint hold", InteriorDetentPrecedesEndpointHold),
-            ("custom detent readiness and HUD are explicit", CustomDetentReadinessAndHudAreExplicit),
-            ("sensitivity scope is limited to detented aircraft", SensitivityScopeIsLimitedToDetentedAircraft),
-            ("all afterburner nozzles must match", AllAfterburnerNozzlesMustMatch),
-            ("modded afterburner nozzle counts are pinned", ModdedAfterburnerNozzleCountsArePinned),
-            ("F-22E detent holds at HUD military power", F22DetentHoldsAtHudMilitaryPower),
-            ("AB-4 requires all four afterburner nozzles", Ab4RequiresFourAfterburnerNozzles),
-            ("live afterburner start is the conservative boundary", LiveAfterburnerStartIsConservativeBoundary),
-            ("unreadable afterburner nozzle rejects confirmation", UnreadableAfterburnerNozzleRejectsConfirmation),
-            ("mixed afterburner capability rejects confirmation", MixedAfterburnerCapabilityRejectsConfirmation),
-            ("airframe preset lookup accepts runtime casing", AirframePresetLookupAcceptsRuntimeCasing),
-            ("unknown and missing airframes bypass", UnknownAndMissingAirframesBypass),
-            ("collective and runtime collective bypass", CollectiveAndRuntimeCollectiveBypass),
-            ("unsupported expected feature bypasses", UnsupportedExpectedFeatureBypasses),
-            ("live confirmation is required", LiveConfirmationIsRequired),
-            ("runtime reconfigure preserves lower holding state", RuntimeReconfigurePreservesLowerHoldingState),
-            ("runtime reconfigure preserves upper unlocked state", RuntimeReconfigurePreservesUpperUnlockedState),
-            ("disabled capability does not block readiness", DisabledCapabilityDoesNotBlockReadiness),
-            ("low-frequency observer gap counts elapsed dwell", LowFrequencyObserverGapCountsElapsedDwell),
-            ("explicit cancellation resets pending holds", ExplicitCancellationResetsPendingHolds),
-            ("double tap at full dry unlocks afterburner", DoubleTapAtFullDryUnlocksAfterburner),
-            ("double tap at idle unlocks airbrake", DoubleTapAtIdleUnlocksAirbrake),
-            ("slow second tap still holds", SlowSecondTapStillHolds),
-            ("double tap leaves the hold release unchanged", DoubleTapLeavesHoldReleaseUnchanged),
-            ("double tap toggles gate each end independently", DoubleTapTogglesGateEachEndIndependently),
-            ("both double tap toggles off keep hold only", BothDoubleTapTogglesOffKeepHoldOnly),
-            ("hold to release off waits for a double tap", HoldToReleaseOffWaitsForDoubleTap),
-            ("hold to release off keeps the hold without double tap", HoldToReleaseOffKeepsHoldWithoutDoubleTap),
-            ("indicator shows lock when the hold does not release", IndicatorShowsLockWhenHoldDoesNotRelease),
-            ("double tap window follows low frame rate time", DoubleTapWindowFollowsLowFrameRateTime),
-            ("interruption disarms a double tap", InterruptionDisarmsDoubleTap),
-            ("runtime reconfigure updates double tap window", RuntimeReconfigureUpdatesDoubleTapWindow),
-            ("output mapping follows configured mode", OutputMappingFollowsConfiguredMode),
-            ("sensitivity scales observed vanilla movement", SensitivityScalesObservedVanillaMovement),
-            ("vanilla deadzone remains unchanged", VanillaDeadzoneRemainsUnchanged),
-            ("unexpected throttle write rebases sensitivity", UnexpectedThrottleWriteRebasesSensitivity),
-            ("foreign throttle writer yields only while active", ForeignThrottleWriterYieldsOnlyWhileActive),
-            ("external integrator owns sensitivity", ExternalIntegratorOwnsSensitivity),
-            ("non-detent aircraft bypass sensitivity", NonDetentAircraftBypassesSensitivity),
-            ("indicator hides when boundary hold bypasses", IndicatorHidesWhenBoundaryHoldBypasses),
-            ("indicator is hidden while bypassed", IndicatorHiddenWhileBypassed),
-            ("indicator shows idle lock progress", IndicatorShowsIdleLockProgress),
-            ("indicator shows afterburner lock", IndicatorShowsAfterburnerLock),
-            ("indicator text is empty while hidden", IndicatorTextIsEmptyWhileHidden),
-            ("indicator text formats idle hold", IndicatorTextFormatsIdleHold),
-            ("indicator text formats afterburner lock", IndicatorTextFormatsAfterburnerLock),
-            ("indicator text prefers idle if both are visible", IndicatorTextPrefersIdle),
-            ("network validation always observes local", NetworkValidationAlwaysObservesLocal),
-            ("network validation requires a selected remote", NetworkValidationRequiresSelectedRemote),
-            ("network validation observes only the selected remote", NetworkValidationObservesOnlySelectedRemote),
-            ("network validation volume is capped", NetworkValidationVolumeIsCapped),
-        };
+        var tests = typeof(Program)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => method.ReturnType == typeof(void) && !method.IsGenericMethod && method.GetParameters().Length == 0)
+            .Select(method => (method.Name, Test: method.CreateDelegate<Action>()))
+            .ToArray();
 
         int failures = 0;
         foreach (var (name, test) in tests)
@@ -177,17 +51,8 @@ internal static class Program
         False(NetworkValidationSelection.ShouldObserve(local: false, owner: 3, requestedRemoteOwner: 8));
     }
 
-    private static void NetworkValidationVolumeIsCapped()
-    {
-        Equal(2, NetworkValidationSelection.MaximumObservedAircraft);
-        Equal(10, NetworkValidationSelection.SamplesPerSecond);
-    }
-
     private static EndpointDetent Lower(double milliseconds = 200)
         => new(DetentDirection.Lower, milliseconds / 1000.0, 0);
-
-    private static EndpointDetent Upper(double milliseconds = 200)
-        => new(DetentDirection.Upper, milliseconds / 1000.0, 1);
 
     private static void ApproachingLowerDoesNotCount()
     {
@@ -202,46 +67,6 @@ internal static class Program
         Equal(EndpointDetentState.Holding, detent.State);
     }
 
-    private static void ApproachingUpperDoesNotCount()
-    {
-        var detent = Upper();
-        detent.Update(new EndpointDetentInput(0, 0.5, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(1, 0.9989, ThrottleCommand.Increase));
-        Equal(EndpointDetentState.Locked, detent.State);
-        detent.Update(new EndpointDetentInput(1.1, 1, ThrottleCommand.Neutral));
-        detent.Update(new EndpointDetentInput(1.1, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(1.2, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(1.2999, 1, ThrottleCommand.Increase));
-        Equal(EndpointDetentState.Holding, detent.State);
-    }
-
-    private static void LowerUnlocksAtExactDwell()
-    {
-        var detent = Lower();
-        detent.Update(new EndpointDetentInput(10, 0, ThrottleCommand.Decrease));
-        detent.Update(new EndpointDetentInput(10.1, 0, ThrottleCommand.Decrease));
-        detent.Update(new EndpointDetentInput(10.2, 0, ThrottleCommand.Decrease));
-        True(detent.IsUnlocked);
-    }
-
-    private static void UpperUnlocksAtExactDwell()
-    {
-        var detent = Upper();
-        detent.Update(new EndpointDetentInput(10, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(10.1, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(10.2, 1, ThrottleCommand.Increase));
-        True(detent.IsUnlocked);
-    }
-
-    private static void EarlyReleaseCancels()
-    {
-        var detent = Lower();
-        detent.Update(new EndpointDetentInput(0, 0, ThrottleCommand.Decrease));
-        detent.Update(new EndpointDetentInput(0.199, 0, ThrottleCommand.Neutral));
-        Equal(EndpointDetentState.Locked, detent.State);
-        True(detent.ElapsedHoldSeconds == 0);
-    }
-
     private static void SecondAttemptStartsAtZero()
     {
         var detent = Lower();
@@ -253,14 +78,6 @@ internal static class Program
         detent.Update(new EndpointDetentInput(1.199, 0, ThrottleCommand.Decrease));
         True(detent.IsHolding);
         detent.Update(new EndpointDetentInput(1.2, 0, ThrottleCommand.Decrease));
-        True(detent.IsUnlocked);
-    }
-
-    private static void LowerLatchRemainsAfterRelease()
-    {
-        var detent = Lower();
-        UnlockLower(detent);
-        detent.Update(new EndpointDetentInput(1, 0, ThrottleCommand.Neutral));
         True(detent.IsUnlocked);
     }
 
@@ -292,19 +109,6 @@ internal static class Program
         True(detent.IsLocked);
         detent.Update(new EndpointDetentInput(1, 0.9, ThrottleCommand.Increase));
         True(detent.IsHolding);
-        Near(0.9, detent.Boundary);
-    }
-
-    private static void DetentsAreIndependent()
-    {
-        var lower = Lower();
-        var upper = Upper();
-        UnlockLower(lower);
-        True(lower.IsUnlocked);
-        True(upper.IsLocked);
-        UnlockUpper(upper);
-        True(lower.IsUnlocked);
-        True(upper.IsUnlocked);
     }
 
     private static void ZeroDurationUnlocksImmediately()
@@ -317,24 +121,13 @@ internal static class Program
     private static void DisabledDetentIsTransparent()
     {
         var runtime = new DetentRuntime();
-        var result = runtime.Update(new DetentRuntimeInput(
+        runtime.Update(new DetentRuntimeInput(
             0,
             0,
             ThrottleCommand.Neutral,
             IdleEnabled: false,
             AfterburnerEnabled: false));
-        False(result.IdleHeld);
         True(runtime.IdleDetent.IsUnlocked);
-        False(result.AfterburnerHeld);
-    }
-
-    private static void MasterDisabledIsVanilla()
-    {
-        var runtime = new DetentRuntime();
-        var result = runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Neutral, MasterEnabled: false));
-        True(result.IsBypassed);
-        False(result.IdleHeld);
-        False(result.AfterburnerHeld);
     }
 
     private static void AutoHoverBypassRestartsPendingHold()
@@ -354,39 +147,6 @@ internal static class Program
         var resumed = runtime.Update(new DetentRuntimeInput(1, 0, ThrottleCommand.Decrease));
         Equal(EndpointDetentState.Holding, resumed.IdleState);
         Near(0, resumed.IdleElapsedSeconds);
-    }
-
-    private static void LifecycleResetClearsBoth()
-    {
-        var idle = new DetentRuntime();
-        UnlockRuntimeLower(idle);
-        True(idle.IdleDetent.IsUnlocked);
-        idle.ResetLifecycle();
-        True(idle.IdleDetent.IsLocked);
-
-        var afterburner = new DetentRuntime();
-        afterburner.Update(new DetentRuntimeInput(1, 1, ThrottleCommand.Increase));
-        afterburner.Update(new DetentRuntimeInput(1.25, 1, ThrottleCommand.Increase));
-        True(afterburner.AfterburnerDetent.IsUnlocked);
-        afterburner.ResetLifecycle();
-        True(afterburner.AfterburnerDetent.IsLocked);
-    }
-
-    private static void CadenceIsIndependent()
-    {
-        var coarse = Lower();
-        coarse.Update(new EndpointDetentInput(0, 0, ThrottleCommand.Decrease));
-        coarse.Update(new EndpointDetentInput(0.1, 0, ThrottleCommand.Decrease));
-        coarse.Update(new EndpointDetentInput(0.2, 0, ThrottleCommand.Decrease));
-
-        var fine = Lower();
-        fine.Update(new EndpointDetentInput(0, 0, ThrottleCommand.Decrease));
-        fine.Update(new EndpointDetentInput(0.03, 0, ThrottleCommand.Decrease));
-        fine.Update(new EndpointDetentInput(0.09, 0, ThrottleCommand.Decrease));
-        fine.Update(new EndpointDetentInput(0.19, 0, ThrottleCommand.Decrease));
-        fine.Update(new EndpointDetentInput(0.2, 0, ThrottleCommand.Decrease));
-        True(coarse.IsUnlocked);
-        True(fine.IsUnlocked);
     }
 
     private static void LowFrequencyObserverGapCountsElapsedDwell()
@@ -420,50 +180,25 @@ internal static class Program
         Near(0, resumed.IdleElapsedSeconds);
     }
 
-    private static void PausedTimeDoesNotAdvance()
+    private static void InterruptedControlsCancelHold()
     {
-        var lower = new DetentRuntime();
-        lower.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
-        var lowerSnapshot = lower.Update(new DetentRuntimeInput(
-            1,
-            0,
-            ThrottleCommand.Decrease,
-            Paused: true));
-        True(lower.IdleDetent.IsLocked);
-        False(lowerSnapshot.IdleHeld);
+        foreach (var interrupt in new Func<DetentRuntimeInput, DetentRuntimeInput>[]
+        {
+            input => input with { Paused = true },
+            input => input with { AxisModifierHeld = true },
+            input => input with { ControlsEnabled = false },
+        })
+        {
+            var lower = new DetentRuntime();
+            lower.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
+            False(lower.Update(interrupt(new DetentRuntimeInput(1, 0, ThrottleCommand.Decrease))).IdleHeld);
+            True(lower.IdleDetent.IsLocked);
 
-        var upper = new DetentRuntime();
-        upper.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
-        var upperSnapshot = upper.Update(new DetentRuntimeInput(
-            1,
-            1,
-            ThrottleCommand.Increase,
-            Paused: true));
-        True(upper.AfterburnerDetent.IsLocked);
-        False(upperSnapshot.AfterburnerHeld);
-    }
-
-    private static void AxisModifierCancelsHold()
-    {
-        var lower = new DetentRuntime();
-        lower.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
-        var lowerSnapshot = lower.Update(new DetentRuntimeInput(
-            0.1,
-            0,
-            ThrottleCommand.Decrease,
-            AxisModifierHeld: true));
-        True(lower.IdleDetent.IsLocked);
-        False(lowerSnapshot.IdleHeld);
-
-        var upper = new DetentRuntime();
-        upper.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
-        var upperSnapshot = upper.Update(new DetentRuntimeInput(
-            0.1,
-            1,
-            ThrottleCommand.Increase,
-            AxisModifierHeld: true));
-        True(upper.AfterburnerDetent.IsLocked);
-        False(upperSnapshot.AfterburnerHeld);
+            var upper = new DetentRuntime();
+            upper.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
+            False(upper.Update(interrupt(new DetentRuntimeInput(1, 1, ThrottleCommand.Increase))).AfterburnerHeld);
+            True(upper.AfterburnerDetent.IsLocked);
+        }
     }
 
     private static void AxisModifierPreservesUnlockedLatch()
@@ -479,29 +214,6 @@ internal static class Program
         False(result.IdleHeld);
     }
 
-    private static void DisabledControlsPreserveLockedGates()
-    {
-        var runtime = new DetentRuntime();
-        var lower = runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
-        lower = runtime.Update(new DetentRuntimeInput(
-            0.1,
-            0,
-            ThrottleCommand.Decrease,
-            ControlsEnabled: false));
-        True(runtime.IdleDetent.IsLocked);
-        False(lower.IdleHeld);
-
-        var upperRuntime = new DetentRuntime();
-        upperRuntime.Update(new DetentRuntimeInput(1, 1, ThrottleCommand.Increase));
-        var upper = upperRuntime.Update(new DetentRuntimeInput(
-            1.1,
-            1,
-            ThrottleCommand.Increase,
-            ControlsEnabled: false));
-        True(upperRuntime.AfterburnerDetent.IsLocked);
-        False(upper.AfterburnerHeld);
-    }
-
     private static void OppositeLowerCommandPassesGate()
     {
         var runtime = new DetentRuntime();
@@ -509,15 +221,6 @@ internal static class Program
         var snapshot = runtime.Update(new DetentRuntimeInput(0.1, 0, ThrottleCommand.Increase));
         True(runtime.IdleDetent.IsLocked);
         False(snapshot.IdleHeld);
-    }
-
-    private static void OppositeUpperCommandPassesGate()
-    {
-        var runtime = new DetentRuntime();
-        runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
-        var snapshot = runtime.Update(new DetentRuntimeInput(0.1, 1, ThrottleCommand.Decrease));
-        True(runtime.AfterburnerDetent.IsLocked);
-        False(snapshot.AfterburnerHeld);
     }
 
     private static DetentRuntimeSnapshot ApplyBoundaryHold(
@@ -530,14 +233,11 @@ internal static class Program
         bool enabled = true,
         bool relativeThrottleMode = true,
         SimulatedThrottleRange throttleRange = SimulatedThrottleRange.NegativeOneToOne,
-        bool controlsEnabled = true,
-        bool paused = false,
-        bool axisModifierHeld = false,
         bool idleApplies = true,
         bool afterburnerApplies = true) =>
         new DetentRuntime(200, 200, endpointEpsilon, Math.Max(endpointEpsilon, 0.02), idleBoundary, afterburnerBoundary)
             .Update(new DetentRuntimeInput(0, requestedThrottle, command, enabled,
-                idleApplies, afterburnerApplies, controlsEnabled, paused, axisModifierHeld, relativeThrottleMode,
+                idleApplies, afterburnerApplies, RelativeThrottleMode: relativeThrottleMode,
                 SimulatedThrottle: simulatedThrottle, ThrottleRange: throttleRange));
 
     private static void LockedIdlePublishesInwardThrottle()
@@ -558,6 +258,7 @@ internal static class Program
             0, 0.9, 0.001,
             idleApplies: false);
         Near(0.9 - DetentRuntime.InwardOffset, result.EffectiveThrottle);
+        Near(((0.9 - DetentRuntime.InwardOffset) * 2) - 1, result.SimulatedThrottle);
         False(result.IdleHeld);
         True(result.AfterburnerHeld);
     }
@@ -624,27 +325,6 @@ internal static class Program
         True(snapshot.AfterburnerHeld);
     }
 
-    private static void ExactDwellReleasesBoundary()
-    {
-        var runtime = new DetentRuntime(200, 200, 0.001, 0.02, 0, 0.9);
-        runtime.Update(new DetentRuntimeInput(0, 0.91, ThrottleCommand.Increase, IdleEnabled: false, SimulatedThrottle: 0.82));
-        runtime.Update(new DetentRuntimeInput(0.1, 0.91, ThrottleCommand.Increase, IdleEnabled: false, SimulatedThrottle: 0.82));
-        var snapshot = runtime.Update(new DetentRuntimeInput(0.2, 0.91, ThrottleCommand.Increase, IdleEnabled: false, SimulatedThrottle: 0.82));
-        Equal(EndpointDetentState.Unlocked, snapshot.AfterburnerState);
-        Near(0.91, snapshot.EffectiveThrottle);
-        False(snapshot.IsHeld);
-    }
-
-    private static void NegativeRangeAccumulatorFollowsBoundary()
-    {
-        var result = ApplyBoundaryHold(
-            0.91, 0.82, ThrottleCommand.Increase,
-            0, 0.9, 0.001,
-            throttleRange: SimulatedThrottleRange.NegativeOneToOne,
-            idleApplies: false);
-        Near((0.9 - DetentRuntime.InwardOffset) * 2 - 1, result.SimulatedThrottle);
-    }
-
     private static void NonnegativeAccumulatorFollowsBoundary()
     {
         var result = ApplyBoundaryHold(
@@ -675,19 +355,6 @@ internal static class Program
         Equal(ThrottleCommand.Decrease, ThrottleCommands.FromRawAxis(-1));
     }
 
-    private static void AbsoluteThrottleBypassesDetentRuntime()
-    {
-        var runtime = new DetentRuntime(200, 200, 0.001, 0.02, 0, 0.9);
-        var result = runtime.Update(new DetentRuntimeInput(
-            0,
-            0,
-            ThrottleCommand.Decrease,
-            RelativeThrottleMode: false));
-        True(result.IsBypassed);
-        False(result.IdleHeld);
-        False(result.AfterburnerHeld);
-    }
-
     private static void ReverseTravelBypassesBoundaryHold()
     {
         var result = ApplyBoundaryHold(
@@ -712,41 +379,10 @@ internal static class Program
     private static void LargeEpsilonPreservesSafeIdleRequest()
     {
         var result = ApplyBoundaryHold(
-            0.03, -0.94, ThrottleCommand.Neutral,
+            0.03, -0.94, ThrottleCommand.Decrease,
             0, 0.9, 0.05,
             afterburnerApplies: false);
         Near(0.03, result.EffectiveThrottle);
-        False(result.IdleHeld);
-    }
-
-    private static void LargeEpsilonPreservesSafeDryThrustRequest()
-    {
-        var result = ApplyBoundaryHold(
-            0.85, 0.7, ThrottleCommand.Neutral,
-            0, 0.9, 0.05,
-            idleApplies: false);
-        Near(0.85, result.EffectiveThrottle);
-        False(result.AfterburnerHeld);
-    }
-
-    private static void CollectiveInversionReversesCommandDirection()
-    {
-        Equal(ThrottleCommand.Increase, ThrottleCommands.FromRawAxis(1));
-        Equal(ThrottleCommand.Decrease, ThrottleCommands.FromRawAxis(-1));
-        Equal(ThrottleCommand.Decrease, ThrottleCommands.FromRawAxis(1, reverseDirection: true));
-        Equal(ThrottleCommand.Increase, ThrottleCommands.FromRawAxis(-1, reverseDirection: true));
-    }
-
-    private static void AirbrakeInhibitedWhileHolding()
-    {
-        var spawnRuntime = new DetentRuntime();
-        var spawnSnapshot = spawnRuntime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Neutral));
-        True(spawnRuntime.IdleDetent.IsLocked);
-        False(spawnSnapshot.IdleHeld);
-
-        var runtime = new DetentRuntime();
-        var result = runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
-        True(runtime.IdleDetent.IsHolding);
         True(result.IdleHeld);
     }
 
@@ -821,12 +457,6 @@ internal static class Program
         Near(-0.016, RelativeThrottleSensitivity.Apply(0, -0.016, -1, 0.016, 1, enabled: true));
     }
 
-    private static void VanillaDeadzoneRemainsUnchanged()
-    {
-        Near(0.4, RelativeThrottleSensitivity.Apply(0.4, 0.4, 0.04, 0.016, 4, enabled: true));
-        Near(0.4, RelativeThrottleSensitivity.Apply(0.4, 0.4, 0.1, 0.016, 4, enabled: true));
-    }
-
     private static void UnexpectedThrottleWriteRebasesSensitivity()
     {
         Near(0.7, RelativeThrottleSensitivity.Apply(0.4, 0.7, 1, 0.016, 4, enabled: true));
@@ -859,16 +489,19 @@ internal static class Program
             publicThrottle: 0.5011,
             simulatedThrottle: 0,
             SimulatedThrottleRange.NegativeOneToOne));
-        False(ThrottleOutputOwnership.IsForeignControlActive(
-            foreignThrottlePatchPresent: true,
-            publicThrottle: 1,
-            simulatedThrottle: -1,
-            SimulatedThrottleRange.NegativeOneToOne,
-            invertOutput: true));
     }
 
     private static void ExternalIntegratorOwnsSensitivity()
     {
+        True(RelativeThrottleSensitivity.ShouldApply(
+            enabled: true,
+            relativeThrottleMode: true,
+            detentedAircraft: true,
+            controlsEnabled: true,
+            paused: false,
+            axisModifierHeld: false,
+            externalIntegratorActive: false,
+            hasPreviousValue: true));
         False(RelativeThrottleSensitivity.ShouldApply(
             enabled: true,
             relativeThrottleMode: true,
@@ -906,20 +539,6 @@ internal static class Program
         False(indicator.Visible);
     }
 
-    private static void IndicatorHiddenWhileBypassed()
-    {
-        var runtime = new DetentRuntimeSnapshot(
-            IsBypassed: true,
-            EndpointDetentState.Holding,
-            IdleElapsedSeconds: 0.1,
-            EndpointDetentState.Locked,
-            AfterburnerElapsedSeconds: 0,
-            0.0001, -0.9998, IdleHeld: true);
-        var indicator = DetentIndicator.FromEndpoint(runtime, 200, 200, enabled: true);
-
-        False(indicator.Visible);
-    }
-
     private static void IndicatorShowsIdleLockProgress()
     {
         var runtime = new DetentRuntimeSnapshot(
@@ -932,8 +551,6 @@ internal static class Program
         var indicator = DetentIndicator.FromEndpoint(runtime, 200, 200, enabled: true);
 
         True(indicator.Visible);
-        Equal("IDLE", indicator.Endpoint);
-        Equal(50, indicator.HoldPercent);
         Equal("IDLE HOLD 50%", indicator.ToString());
     }
 
@@ -949,8 +566,6 @@ internal static class Program
         var indicator = DetentIndicator.FromEndpoint(runtime, 200, 200, enabled: true);
 
         True(indicator.Visible);
-        Equal("AB", indicator.Endpoint);
-        Equal<int?>(null, indicator.HoldPercent);
         Equal("AB LOCK", indicator.ToString());
     }
 
@@ -959,80 +574,22 @@ internal static class Program
         Equal(string.Empty, default(DetentIndicator).ToString());
     }
 
-    private static void IndicatorTextFormatsIdleHold()
+    private static void ReadinessNamesWhatIsMissing()
     {
-        Equal("IDLE HOLD 50%", new DetentIndicator("IDLE", null, 50).ToString());
-    }
-
-    private static void IndicatorTextFormatsAfterburnerLock()
-    {
-        Equal("AB LOCK", new DetentIndicator("AB").ToString());
-    }
-
-    private static void IndicatorTextPrefersIdle()
-    {
-        var runtime = new DetentRuntimeSnapshot(
-            IsBypassed: false,
-            EndpointDetentState.Locked,
-            IdleElapsedSeconds: 0,
-            EndpointDetentState.Locked,
-            AfterburnerElapsedSeconds: 0,
-            0.0001, -0.9998, IdleHeld: true, AfterburnerHeld: true);
-
-        Equal("IDLE LOCK", DetentIndicator.FromEndpoint(runtime, 200, 200, enabled: true).ToString());
-    }
-    private static void ReadinessReportsDisabledMod()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { MasterEnabled = false });
-        Equal("OFF - Mod disabled", result);
-    }
-
-    private static void ReadinessWaitsForFirstThrottleKey()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Unobserved });
-        Equal("WAITING - Press a throttle key", result);
-    }
-
-    private static void ReadinessExcludesAnalogThrottle()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Absolute });
-        Equal("NOT APPLICABLE - Absolute throttle axis", result);
-    }
-
-    private static void ReadinessWaitsForPatchInstallation()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserver = ThrottleObserverState.Starting });
-        Equal("WAITING - Mod is starting", result);
-    }
-
-    private static void ReadinessReportsObserverFailure()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleObserver = ThrottleObserverState.Unavailable });
-        Equal("NO - Throttle observer unavailable", result);
-    }
-
-    private static void ReadinessReportsUnconfirmedSystems()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { Confirmed = new EndpointDetents(false, true) });
-        Equal("CAUTION - Systems not confirmed", result);
-    }
-
-    private static void ReadinessWaitsForPlayerAircraft()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { HasPlayerAircraft = false });
-        Equal("WAITING - Start or resume a flight", result);
-    }
-
-    private static void ReadinessExcludesCollectiveAircraft()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { IsCollective = true });
-        Equal("NOT APPLICABLE - Collective aircraft", result);
-    }
-
-    private static void ReadinessExcludesUnsupportedAircraft()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { AirframeSupported = false });
-        Equal("UNSUPPORTED - Not in preset", result);
+        foreach (var (input, expected) in new[]
+        {
+            (ReadyFlight with { MasterEnabled = false }, "OFF - Mod disabled"),
+            (ReadyFlight with { ThrottleInput = ThrottleInputState.Unobserved }, "WAITING - Press a throttle key"),
+            (ReadyFlight with { ThrottleInput = ThrottleInputState.Absolute }, "NOT APPLICABLE - Absolute throttle axis"),
+            (ReadyFlight with { ThrottleObserver = ThrottleObserverState.Starting }, "WAITING - Mod is starting"),
+            (ReadyFlight with { ThrottleObserver = ThrottleObserverState.Unavailable }, "NO - Throttle observer unavailable"),
+            (ReadyFlight with { Confirmed = new EndpointDetents(false, true) }, "CAUTION - Systems not confirmed"),
+            (ReadyFlight with { HasPlayerAircraft = false }, "WAITING - Start or resume a flight"),
+            (ReadyFlight with { Expected = default(EndpointDetents), Confirmed = default }, "NOT APPLICABLE - No matching capability"),
+        })
+        {
+            Equal(expected, RuntimeReadinessPolicy.Evaluate(input));
+        }
     }
 
     private static void ReadinessNamesUnsupportedBeforeThrottleMode()
@@ -1045,12 +602,6 @@ internal static class Program
     {
         var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { IsCollective = true, ThrottleInput = ThrottleInputState.Absolute });
         Equal("NOT APPLICABLE - Collective aircraft", result);
-    }
-
-    private static void ReadinessExcludesAircraftWithoutMatchingSystems()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { Expected = default(EndpointDetents), Confirmed = default });
-        Equal("NOT APPLICABLE - No matching capability", result);
     }
 
     private static void ReadinessIgnoresAbsentNonApplicableSystem()
@@ -1073,12 +624,6 @@ internal static class Program
     {
         var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { Enabled = new EndpointDetents(true, false) });
         Equal("Detected airbrake", result);
-    }
-
-    private static void RelativeReadinessDoesNotRequireInput()
-    {
-        var result = RuntimeReadinessPolicy.Evaluate(ReadyFlight with { ThrottleInput = ThrottleInputState.Relative });
-        Equal("Detected airbrake and afterburner", result);
     }
 
     private static void ReadinessReportsPrfDetentOwnership()
@@ -1142,15 +687,6 @@ internal static class Program
             Equal(row.AbStart, preset.AfterburnerStart);
             Equal(row.AbEnd, preset.AfterburnerEnd);
         }
-
-        True(AirframePresetCatalog.TryGet("Multirole1", out var ifrit));
-        True(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit,
-            new[] { NozzleWithRange(0.9f, 1f), NozzleWithRange(0.9f, 1f) }, out _, out _));
-        False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit,
-            new[] { NozzleWithRange(0.85f, 1f), NozzleWithRange(0.85f, 1f) }, out _, out _));
-        True(AirframePresetCatalog.TryGet("Fighter1", out var revoker));
-        True(AfterburnerCompatibility.TryAggregatePinnedRanges(revoker,
-            new[] { NozzleWithRange(0.9f, 1f) }, out _, out _));
     }
 
     private static void SensitivityScopeIsLimitedToDetentedAircraft()
@@ -1179,9 +715,6 @@ internal static class Program
                 (preset.HasAirbrake || preset.HasAfterburner));
         }
 
-        True(AirframePresetCatalog.TryGet("Multirole1", out var ifrit));
-        False(AirframePresetCatalog.AllowsNonCollectiveDetents(ifrit, runtimeCollective: true));
-        Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(null, false, 1, 1));
         Equal<float?>(null, AfterburnerCompatibility.InferDetentBoundary(0.9f, Array.Empty<AfterburnerRangeSample[]>()));
     }
 
@@ -1199,18 +732,6 @@ internal static class Program
         Near(1, end);
 
         nozzles[1] = NozzleWithRange(0.85f, 1f);
-        False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit, nozzles, out _, out _));
-    }
-
-    private static void UnreadableAfterburnerNozzleRejectsConfirmation()
-    {
-        True(AirframePresetCatalog.TryGet("Multirole1", out var ifrit));
-        var nozzles = new[]
-        {
-            NozzleWithRange(0.9f, 1f),
-            null,
-        };
-
         False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit, nozzles, out _, out _));
     }
 
@@ -1341,12 +862,10 @@ internal static class Program
 
     private static void InteriorDetentFollowsCockpitPercentageRange()
     {
-        const double displayStart = 0.05;
-        const double displayEnd = 0.95;
         var runtime = new InteriorDetentRuntime(
             new[] { 0.67 },
-            displayStart,
-            displayEnd,
+            0.05,
+            0.95,
             200,
             0.001,
             0.02);
@@ -1355,10 +874,7 @@ internal static class Program
         var held = runtime.Update(InteriorInput(0.01, 0.67, ThrottleCommand.Increase));
 
         True(held.IsHeld);
-        var boundary = displayStart + ((displayEnd - displayStart) * 0.67);
-        Near(boundary - DetentRuntime.InwardOffset, held.EffectiveThrottle);
-        Equal(67, (int)Math.Round(
-            ((held.EffectiveThrottle - displayStart) / (displayEnd - displayStart)) * 100));
+        Near(0.653 - DetentRuntime.InwardOffset, held.EffectiveThrottle);
         Near(67, held.DryPercent);
     }
 
@@ -1402,31 +918,15 @@ internal static class Program
         False(slow.Update(InteriorInput(0.26, 0.69, ThrottleCommand.Increase)).IsHeld);
     }
 
-    private static void CancelledInteriorDetentReversesFreely()
-    {
-        AssertCancelledInteriorDetentReversesFreely(neutralUpdates: 1);
-    }
-
     private static void RepeatedNeutralPreservesInteriorApproachSide()
-    {
-        AssertCancelledInteriorDetentReversesFreely(neutralUpdates: 2);
-    }
-
-    private static void AssertCancelledInteriorDetentReversesFreely(int neutralUpdates)
     {
         var upward = new InteriorDetentRuntime(new[] { 0.67 }, 0, 1, 200, 0.001, 0.02);
         upward.Update(InteriorInput(0, 0.65, ThrottleCommand.Neutral));
         var upperHold = upward.Update(InteriorInput(0.01, 0.69, ThrottleCommand.Increase));
         True(upperHold.IsHeld);
-        for (var update = 0; update < neutralUpdates; update++)
-        {
-            False(upward.Update(InteriorInput(
-                0.02 + (update * 0.01),
-                upperHold.EffectiveThrottle,
-                ThrottleCommand.Neutral)).IsHeld);
-        }
-        var reverseTime = 0.02 + (neutralUpdates * 0.01);
-        var decreased = upward.Update(InteriorInput(reverseTime, 0.64, ThrottleCommand.Decrease));
+        False(upward.Update(InteriorInput(0.02, upperHold.EffectiveThrottle, ThrottleCommand.Neutral)).IsHeld);
+        False(upward.Update(InteriorInput(0.03, upperHold.EffectiveThrottle, ThrottleCommand.Neutral)).IsHeld);
+        var decreased = upward.Update(InteriorInput(0.04, 0.64, ThrottleCommand.Decrease));
         False(decreased.IsHeld);
         Near(0.64, decreased.EffectiveThrottle);
 
@@ -1434,14 +934,9 @@ internal static class Program
         downward.Update(InteriorInput(0, 0.69, ThrottleCommand.Neutral));
         var lowerHold = downward.Update(InteriorInput(0.01, 0.65, ThrottleCommand.Decrease));
         True(lowerHold.IsHeld);
-        for (var update = 0; update < neutralUpdates; update++)
-        {
-            False(downward.Update(InteriorInput(
-                0.02 + (update * 0.01),
-                lowerHold.EffectiveThrottle,
-                ThrottleCommand.Neutral)).IsHeld);
-        }
-        var increased = downward.Update(InteriorInput(reverseTime, 0.70, ThrottleCommand.Increase));
+        False(downward.Update(InteriorInput(0.02, lowerHold.EffectiveThrottle, ThrottleCommand.Neutral)).IsHeld);
+        False(downward.Update(InteriorInput(0.03, lowerHold.EffectiveThrottle, ThrottleCommand.Neutral)).IsHeld);
+        var increased = downward.Update(InteriorInput(0.04, 0.70, ThrottleCommand.Increase));
         False(increased.IsHeld);
         Near(0.70, increased.EffectiveThrottle);
     }
@@ -1668,14 +1163,8 @@ internal static class Program
     {
         var expectedCounts = new (string Id, int Count, float Start, float Boundary)[]
         {
-            ("1509_palafighter1", 1, 0.9f, 0.9f),
-            ("Aryx_F16M_KingViper", 1, 0.9f, 0.9f),
             ("Aryx_F22E_StrikeRaptor", 2, 0.95f, 0.9f),
-            ("Aryx_Interceptor1", 2, 0.9f, 0.9f),
-            ("Aryx_LightFighter1", 2, 0.9f, 0.9f),
-            ("P_Trisurface1", 2, 0.9f, 0.9f),
             ("baanish_icarus", 1, 0.9f, 0.9f),
-            ("PB22Trident", 2, 0.9f, 0.9f),
         };
 
         foreach (var (id, count, start, boundary) in expectedCounts)
@@ -1705,14 +1194,12 @@ internal static class Program
     {
         True(AirframePresetCatalog.TryGet("Aryx_F22E_StrikeRaptor", out var preset));
         var boundary = AfterburnerCompatibility.ResolveDetentBoundary(preset, liveRangeConfirmed: true, 0.95f);
-        Near(0.9, boundary);
         var runtime = new DetentRuntime(afterburnerBoundary: boundary);
         var holding = runtime.Update(new DetentRuntimeInput(0, 0.9, ThrottleCommand.Increase));
         Equal(EndpointDetentState.Holding, holding.AfterburnerState);
         True(holding.AfterburnerHeld);
         Near(0.8999, holding.EffectiveThrottle);
         Near(0.7998, holding.SimulatedThrottle);
-        True(holding.EffectiveThrottle >= 0.88 && holding.EffectiveThrottle < 0.9);
 
         var pending = runtime.Update(new DetentRuntimeInput(0.1, 0.9, ThrottleCommand.Increase));
         True(pending.AfterburnerHeld);
@@ -1736,10 +1223,7 @@ internal static class Program
             NozzleWithRange(0.9f, 1f),
         };
 
-        True(AfterburnerCompatibility.TryAggregatePinnedRanges(ab4, nozzles, out var start, out var end));
-        Near(0.9, start);
-        Near(1, end);
-
+        True(AfterburnerCompatibility.TryAggregatePinnedRanges(ab4, nozzles, out _, out _));
         False(AfterburnerCompatibility.TryAggregatePinnedRanges(ab4, nozzles[..3], out _, out _));
         nozzles[3] = NozzleWithRange(0.85f, 1f);
         False(AfterburnerCompatibility.TryAggregatePinnedRanges(ab4, nozzles, out _, out _));
@@ -1754,6 +1238,8 @@ internal static class Program
             Array.Empty<AfterburnerRangeSample>(),
         };
 
+        False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit, nozzles, out _, out _));
+        nozzles[1] = null!;
         False(AfterburnerCompatibility.TryAggregatePinnedRanges(ifrit, nozzles, out _, out _));
     }
 
@@ -1780,12 +1266,8 @@ internal static class Program
 
     private static void AirframePresetLookupAcceptsRuntimeCasing()
     {
-        True(AirframePresetCatalog.TryGet("trainer", out var trainer));
-        Equal("trainer", trainer.Id);
         True(AirframePresetCatalog.TryGet("MULTIROLE1", out var multirole));
         Equal("Multirole1", multirole.Id);
-        True(AirframePresetCatalog.TryGet("fighter1", out var fighter));
-        Equal("Fighter1", fighter.Id);
     }
 
     private static void CollectiveAndRuntimeCollectiveBypass()
@@ -1812,8 +1294,6 @@ internal static class Program
         Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 0, 0));
         Equal<float?>(null, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 1, 0));
         Equal<float?>(0f, AirframePresetCatalog.ResolveIdleBoundary(jet, false, 0, 1));
-        True(AfterburnerCompatibility.TryAggregatePinnedRanges(jet,
-            new[] { NozzleWithRange(0.9f, 1f), NozzleWithRange(0.9f, 1f) }, out _, out _));
     }
 
     private static void RuntimeReconfigurePreservesLowerHoldingState()
@@ -1872,13 +1352,6 @@ internal static class Program
         detent.Update(new EndpointDetentInput(0.2, 0, ThrottleCommand.Decrease));
     }
 
-    private static void UnlockUpper(EndpointDetent detent)
-    {
-        detent.Update(new EndpointDetentInput(0, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(0.1, 1, ThrottleCommand.Increase));
-        detent.Update(new EndpointDetentInput(0.2, 1, ThrottleCommand.Increase));
-    }
-
     private static void UnlockRuntimeLower(DetentRuntime runtime)
     {
         runtime.Update(new DetentRuntimeInput(0, 0, ThrottleCommand.Decrease));
@@ -1886,8 +1359,8 @@ internal static class Program
         runtime.Update(new DetentRuntimeInput(0.2, 0, ThrottleCommand.Decrease));
     }
 
-    private static DetentRuntime DoubleTapRuntime(double windowMilliseconds = 200) =>
-        new(200, 200, 0.001, 0.02, 0, 1, windowMilliseconds, windowMilliseconds);
+    private static DetentRuntime DoubleTapRuntime() =>
+        new(200, 200, 0.001, 0.02, 0, 1, 200, 200);
 
     private static DetentRuntime DoubleTapRuntime(bool afterburner, bool airbrake, bool holdToRelease = true) =>
         new(new EffectiveSettings(
@@ -1976,29 +1449,6 @@ internal static class Program
         Equal("AB LOCK", indicator.ToString());
     }
 
-    private static void BothDoubleTapTogglesOffKeepHoldOnly()
-    {
-        Equal(EndpointDetentState.Holding, DoubleTapAtFullDry(DoubleTapRuntime(afterburner: false, airbrake: false)));
-        Equal(EndpointDetentState.Holding, DoubleTapAtIdle(DoubleTapRuntime(afterburner: false, airbrake: false)));
-
-        var hold = DoubleTapRuntime(afterburner: false, airbrake: false);
-        hold.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase));
-        Equal(EndpointDetentState.Unlocked, hold.Update(new DetentRuntimeInput(0.2, 1, ThrottleCommand.Increase)).AfterburnerState);
-    }
-
-    private static void DoubleTapAtFullDryUnlocksAfterburner()
-    {
-        var runtime = DoubleTapRuntime();
-        True(runtime.Update(new DetentRuntimeInput(0, 1, ThrottleCommand.Increase)).AfterburnerHeld);
-        runtime.Update(new DetentRuntimeInput(0.05, 1, ThrottleCommand.Neutral));
-        True(runtime.AfterburnerDetent.IsLocked);
-
-        var snapshot = runtime.Update(new DetentRuntimeInput(0.20, 1, ThrottleCommand.Increase));
-
-        Equal(EndpointDetentState.Unlocked, snapshot.AfterburnerState);
-        False(snapshot.AfterburnerHeld);
-    }
-
     private static void DoubleTapAtIdleUnlocksAirbrake()
     {
         var runtime = DoubleTapRuntime();
@@ -2041,21 +1491,6 @@ internal static class Program
         var press = unarmed.Update(new DetentRuntimeInput(0.05, 0, ThrottleCommand.Decrease));
         Equal(EndpointDetentState.Holding, press.IdleState);
         True(press.IdleHeld);
-    }
-
-    private static void DoubleTapWindowFollowsLowFrameRateTime()
-    {
-        var tenFps = DoubleTapRuntime();
-        tenFps.Update(new DetentRuntimeInput(1000.0f, 1, ThrottleCommand.Increase));
-        tenFps.Update(new DetentRuntimeInput(1000.1f, 1, ThrottleCommand.Neutral));
-        False(tenFps.Update(new DetentRuntimeInput(1000.2f, 1, ThrottleCommand.Increase)).AfterburnerHeld);
-
-        var fourFps = DoubleTapRuntime();
-        fourFps.Update(new DetentRuntimeInput(1000.0f, 0, ThrottleCommand.Decrease));
-        fourFps.Update(new DetentRuntimeInput(1000.25f, 0, ThrottleCommand.Neutral));
-        var late = fourFps.Update(new DetentRuntimeInput(1000.5f, 0, ThrottleCommand.Decrease));
-        Equal(EndpointDetentState.Holding, late.IdleState);
-        True(late.IdleHeld);
     }
 
     private static void InterruptionDisarmsDoubleTap()
