@@ -73,14 +73,17 @@ With `throttleUseNegative = false`, the public throttle equals
 The mod recognizes these PauelsRandomFixes prefixes on
 `PlayerThrottleAxis1Controls()`:
 
-- `PRF.Fixes.ThrottleInputFix.PlayerThrottleAxis1ControlsPrefix`
+- `PRF.Fixes.ThrottleInputFix.PlayerThrottleAxis1ControlsPrefix`, up to
+  v0.35.0.0
+- `PRF.Fixes.ThrottleInputFix.PlayerThrottleAxis1ControlsReplacer`, from
+  v0.35.0.1
 - `PRF.Fixes.ThrottleRelativeVelocity.ThrottleAxis1ControlsReplacer`
 
-Source inspection of PauelsRandomFixes v0.34.2.1 and v0.34.3.0 found that an
-active `ThrottleInputFix` always skips the original. It uses a signed
-accumulator when relative or negative throttle is on. Only the newer
-version has its own endpoint detents. The first recognized legacy
-replacement used the same mapping condition when it skipped the original;
-later versions of that replacement skip only in relative mode.
+Source inspection of PauelsRandomFixes v0.34.2.1, v0.34.3.0, v0.35.0.0,
+v0.35.0.1, and v0.35.1.0 found that an active `ThrottleInputFix` always skips
+the original. It uses a signed accumulator when relative or negative throttle
+is on. All but v0.34.2.1 have their own endpoint detents. The first recognized
+legacy replacement used the same mapping condition when it skipped the
+original; later versions of that replacement skip only in relative mode.
 [DESIGN.md](DESIGN.md#other-throttle-mods-take-priority) describes who controls
 the detents.

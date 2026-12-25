@@ -72,7 +72,7 @@ internal static class ThrottleInputPatch
             {
                 ("PRF.Fixes.ThrottleRelativeVelocity", "ThrottleAxis1ControlsReplacer") =>
                     (ThrottleInputSource.LegacyPrf, null),
-                ("PRF.Fixes.ThrottleInputFix", "PlayerThrottleAxis1ControlsPrefix") =>
+                ("PRF.Fixes.ThrottleInputFix", "PlayerThrottleAxis1ControlsPrefix" or "PlayerThrottleAxis1ControlsReplacer") =>
                     (ThrottleInputSource.Prf, PrfThrottleInput.TryBind(type)),
                 _ => (ThrottleInputSource.UnknownReplacement, null),
             }
