@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Detents work again with PauelsRandomFixes 0.35.0.1 and newer. With its `ThrottleInputFix` on, which is the default, v0.8.0 turned every detent off.
+- Automated in-game checks on Nuclear Option 0.35.4, Steam build 27635720, flew the KR-67 Ifrit four times with button throttle and longer hold times than the defaults. v0.8.0 with PauelsRandomFixes 0.35.1.0 had no stops. With the fix, the full dry and idle stops held with PauelsRandomFixes 0.35.1.0, with 0.35.0.0, and without it, and a longer hold passed into afterburner. Custom detents with PauelsRandomFixes 0.35.0.1 or newer, analog axes, physical controllers, and multiplayer were not tested.
+
 ## 0.8.0
 
 - Supports Nuclear Option 0.35. This build does not load on 0.34.6.
