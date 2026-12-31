@@ -1,14 +1,13 @@
-using System.Runtime.CompilerServices;
+using System.Reflection;
 using BepInEx;
+using HarmonyLib;
 using NuclearOptionDetents.Config;
-using NuclearOptionDetents.Core;
-using NuclearOptionDetents.Diagnostics;
-using NuclearOptionDetents.Patches;
-using NuclearOptionDetents.UI;
+using NuclearOptionDetents.Game;
 using UnityEngine.SceneManagement;
 
 namespace NuclearOptionDetents;
 
+/// <summary>Starts the mod's parts and passes on the game's events.</summary>
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public sealed class Plugin : BaseUnityPlugin
 {
@@ -16,83 +15,82 @@ public sealed class Plugin : BaseUnityPlugin
     public const string PluginName = "Nuclear Option Detents";
     public const string PluginVersion = "0.8.1";
 
-    private PatchInstaller? _patchInstaller;
-    private ModConfig? _modConfig;
-    private RuntimeController? _runtime;
-    private DetentHudIndicator? _hudIndicator;
-    private NetworkValidationObserver? _networkValidation;
+    private readonly Harmony _harmony = new(PluginGuid);
+    private ModConfig _config = null!;
+    private DetentController _controller = null!;
+    private NetworkValidation _networkValidation = null!;
 
-    /// <summary>Config, patches, and HUD are installed independently: a HUD failure logs once and leaves the detents running.</summary>
+    /// <summary>Null once drawing has failed. The detents run on without it.</summary>
+    private DetentHud? _hud = new();
+
     private void Awake()
     {
-        _modConfig = new ModConfig(Config);
-        _runtime = new RuntimeController(_modConfig, Logger);
-        RuntimeController.Current = _runtime;
-        _networkValidation = new NetworkValidationObserver(_modConfig, _runtime, Logger);
-        _patchInstaller = new PatchInstaller(Logger);
-        var throttleObserver = _patchInstaller.Install();
+        _config = new ModConfig(Config);
+        _controller = new DetentController(_config, Logger);
+        _networkValidation = new NetworkValidation(_config, _controller, Logger);
+        DetentController.Current = _controller;
+        SceneManager.activeSceneChanged += OnSceneChanged;
+        Logger.LogInfo($"{PluginName} {PluginVersion} loaded. Throttle={InstallPatches()}.");
+    }
+
+    private void Start() => _config.Profiles.AddInstalled();
+
+    private void LateUpdate()
+    {
+        _networkValidation.Update();
+        _controller.FindGauge();
         try
         {
-            InitializeHudIndicator(_runtime);
+            _hud?.Show(_controller.Indicator);
         }
         catch (Exception exception)
         {
-            _hudIndicator = null;
+            _hud?.Remove();
+            _hud = null;
             Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
         }
-        SceneManager.activeSceneChanged += HandleActiveSceneChanged;
-
-        _runtime.SetPatchStatus(throttleObserver.Active);
-        Logger.LogInfo($"{PluginName} {PluginVersion} loaded. Throttle={throttleObserver.Status}.");
     }
 
-    private void Start() => _modConfig?.RefreshInstalledAircraft();
-
-    /// <summary>
-    /// Kept out of <see cref="Awake"/> and un-inlined so a missing TextMeshPro or HUD type fails when this
-    /// method is called rather than when the plugin is first loaded.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void InitializeHudIndicator(RuntimeController runtime)
-    {
-        _hudIndicator = new DetentHudIndicator(runtime);
-        if (!_hudIndicator.IsAvailable)
-        {
-            Logger.LogWarning("HUD indicator unavailable: ThrottleGauge.throttleLabel was not found with the expected TextMeshProUGUI type.");
-        }
-    }
+    private void OnSceneChanged(Scene previous, Scene current) =>
+        ResetAll($"scene changed from '{previous.name}' to '{current.name}'");
 
     private void OnDestroy()
     {
-        SceneManager.activeSceneChanged -= HandleActiveSceneChanged;
-        _hudIndicator?.Reset();
-        _networkValidation?.Reset();
-        _runtime?.ResetAll("plugin unload");
-        RuntimeController.Current = null;
-        _patchInstaller?.Uninstall();
+        SceneManager.activeSceneChanged -= OnSceneChanged;
+        ResetAll("plugin unload");
+        DetentController.Current = null;
+        _harmony.UnpatchSelf();
     }
 
-    /// <summary>Renders after the game's HUD has updated for the frame; a throw tears down the indicator and is logged only once.</summary>
-    private void LateUpdate()
+    private void ResetAll(string reason)
     {
-        _networkValidation?.Update();
+        _hud?.Remove();
+        _networkValidation.Reset();
+        _controller.Reset(reason);
+    }
+
+    /// <summary>
+    /// Installs all patches or none. Returns the outcome for the log.
+    /// </summary>
+    private string InstallPatches()
+    {
         try
         {
-            _hudIndicator?.Update();
+            // The runtime looks up a game member when it compiles the method that uses it. Asking for a method's address
+            // compiles it, so a member that a game update removed fails here, which leaves the throttle vanilla.
+            foreach (var method in AccessTools.GetDeclaredMethods(typeof(DetentController)))
+            {
+                method.MethodHandle.GetFunctionPointer();
+            }
+
+            _harmony.PatchAll(typeof(PilotPatches));
+            _controller.IsPatched = true;
+            return $"active: {typeof(void).FullName} {nameof(PilotPlayerState)}::{nameof(PilotPlayerState.PlayerThrottleAxis1Controls)}()";
         }
         catch (Exception exception)
         {
-            _hudIndicator?.Reset();
-            _hudIndicator = null;
-            Logger.LogWarning($"HUD indicator unavailable: {exception.Message}");
+            _harmony.UnpatchSelf();
+            return $"unavailable: {exception.Message}";
         }
-    }
-
-    /// <summary>Scene changes destroy the cloned HUD label, so both the indicator and the detent state start over.</summary>
-    private void HandleActiveSceneChanged(Scene previous, Scene current)
-    {
-        _hudIndicator?.Reset();
-        _networkValidation?.Reset();
-        _runtime?.ResetAll($"scene changed from '{previous.name}' to '{current.name}'");
     }
 }

@@ -1,191 +1,120 @@
-using System;
-
 namespace NuclearOptionDetents.Core;
 
-public enum DetentDirection
+internal enum DetentState
 {
-    Lower = 0,
-    Upper = 1,
+    /// <summary>Switched off, unconfirmed or bypassed. The throttle passes freely.</summary>
+    Off,
+    Locked,
+    Holding,
+    Unlocked,
 }
-
-public enum EndpointDetentState
-{
-    Locked = 0,
-    Holding = 1,
-    Unlocked = 2,
-}
-
-/// <summary>Inputs to one endpoint detent. Time is simulation time, in seconds.</summary>
-public readonly record struct EndpointDetentInput(
-    double SimulationTime,
-    double Throttle,
-    ThrottleCommand Command,
-    bool CancelHold = false,
-    bool Enabled = true);
 
 /// <summary>
-/// Pure state machine for one virtual endpoint detent.
-/// The dwell is accumulated from elapsed simulation time, never from update count.
+/// The detent at one end of the dry range: above idle (outward is -1) or below afterburner (outward is 1).
+/// Pushing outward at the boundary parks the throttle just inside it until the hold time passes or a double tap skips
+/// it. A passed detent stays open until the throttle has moved back by the reset hysteresis.
 /// </summary>
-public sealed class EndpointDetent
+internal sealed class EndpointDetent(int outward, double? boundary)
 {
-    private readonly DetentDirection _direction;
-    private double _holdDurationSeconds;
-    private double _doubleTapWindowSeconds;
-    private bool _holdReleases;
-    private double _tapReleaseTime = double.NaN;
-    private double _elapsedSeconds;
-    private double _lastSimulationTime;
-    private bool _wasDisabled;
+    public const string IdleLabel = "IDLE";
+    public const string AfterburnerLabel = "AB";
 
-    public EndpointDetent(
-        DetentDirection direction,
-        double holdDurationSeconds,
-        double boundary,
-        double endpointEpsilon = 0.001,
-        double resetHysteresis = 0.02,
-        double doubleTapWindowSeconds = 0,
-        bool holdReleases = true)
+    /// <summary>How far inside a boundary the throttle parks. Less would vanish in the game's half-precision network throttle.</summary>
+    public const double ParkOffset = 0.0001;
+
+    private double _holdStart;
+    private double _heldSeconds;
+
+    /// <summary>When the first tap of a possible double tap ended.</summary>
+    private double? _tapReleased;
+
+    public DetentState State { get; private set; } = DetentState.Locked;
+
+    /// <summary>Advances one frame. Returns the hold that parks the throttle, or null when the throttle passes.</summary>
+    public HeldDetent? Update(in ThrottleFrame frame, in DetentSettings settings, bool allowed)
     {
-        _direction = direction;
-        Boundary = boundary;
-        Reconfigure(holdDurationSeconds, endpointEpsilon, resetHysteresis, doubleTapWindowSeconds, holdReleases);
-    }
-
-    public double Boundary { get; }
-    public double EndpointEpsilon { get; private set; }
-    public double ResetHysteresis { get; private set; }
-    public EndpointDetentState State { get; private set; } = EndpointDetentState.Locked;
-    public bool IsLocked => State == EndpointDetentState.Locked;
-    public bool IsHolding => State == EndpointDetentState.Holding;
-    public bool IsUnlocked => State == EndpointDetentState.Unlocked;
-    public double ElapsedHoldSeconds => State == EndpointDetentState.Holding ? _elapsedSeconds : 0;
-
-    /// <summary>Updates live timing settings without changing the endpoint state.</summary>
-    public void Reconfigure(
-        double holdDurationSeconds,
-        double endpointEpsilon,
-        double resetHysteresis,
-        double doubleTapWindowSeconds = 0,
-        bool holdReleases = true)
-    {
-        _holdDurationSeconds = Math.Max(0, holdDurationSeconds);
-        _doubleTapWindowSeconds = Math.Max(0, doubleTapWindowSeconds);
-        _holdReleases = holdReleases;
-        EndpointEpsilon = Math.Max(0, endpointEpsilon);
-        ResetHysteresis = Math.Max(EndpointEpsilon, resetHysteresis);
-    }
-
-    /// <summary>Advance the state machine by one simulation observation.</summary>
-    public EndpointDetentState Update(in EndpointDetentInput input)
-    {
-        if (!input.Enabled)
+        var own = outward < 0 ? settings.Idle : settings.Afterburner;
+        if (!allowed || !own.Enabled || boundary is not { } edge)
         {
-            // Disabled detents are deliberately transparent to vanilla behavior.
-            State = EndpointDetentState.Unlocked;
-            _wasDisabled = true;
-            return State;
+            State = DetentState.Off;
+            return null;
         }
 
-        if (_wasDisabled)
+        if (State == DetentState.Off)
         {
-            _wasDisabled = false;
-            Reset();
+            Lock();
         }
 
-        var lower = _direction == DetentDirection.Lower;
-        var atEndpoint = lower ? input.Throttle <= Boundary + EndpointEpsilon : input.Throttle >= Boundary - EndpointEpsilon;
-        var outward = lower ? ThrottleCommand.Decrease : ThrottleCommand.Increase;
-        var inward = lower ? ThrottleCommand.Increase : ThrottleCommand.Decrease;
-
-        if (State == EndpointDetentState.Unlocked)
+        var overshoot = outward * (frame.Throttle - edge);
+        if (State == DetentState.Unlocked)
         {
-            // Crossing back inward is always free. Relock only after the value itself
-            // has cleared the boundary hysteresis, not merely on the first reverse input.
-            var movedAway = lower
-                ? input.Throttle > Boundary + ResetHysteresis
-                : input.Throttle < Boundary - ResetHysteresis;
-            if (movedAway)
+            if (overshoot < -settings.ResetHysteresis)
             {
-                Reset();
+                Lock();
             }
 
-            return State;
+            return null;
         }
 
-        if (input.Command == inward || !atEndpoint || input.CancelHold)
+        if (frame.Interrupted || frame.Command == -outward || overshoot < -settings.EndpointEpsilon)
         {
-            Reset();
-            return State;
+            Lock();
+            return null;
         }
 
-        if (input.Command != outward)
+        var parked = edge - outward * ParkOffset;
+        if (frame.Command == 0)
         {
-            // Releasing a press shorter than the hold time at the stop is the first tap of a double tap.
-            if (State == EndpointDetentState.Holding)
+            if (State == DetentState.Holding)
             {
-                _tapReleaseTime = _elapsedSeconds + 1e-12 < _holdDurationSeconds ? input.SimulationTime : double.NaN;
-            }
-            State = EndpointDetentState.Locked;
-            _elapsedSeconds = 0;
-            return State;
-        }
-
-        if (State == EndpointDetentState.Locked)
-        {
-            // The window runs from the first tap's release to the second press, so it does not depend on
-            // how long the first tap was held.
-            var sinceTapRelease = input.SimulationTime - _tapReleaseTime;
-            var doubleTap = _doubleTapWindowSeconds > 0 &&
-                            sinceTapRelease >= 0 &&
-                            sinceTapRelease <= _doubleTapWindowSeconds + 1e-12;
-            _tapReleaseTime = double.NaN;
-            if (doubleTap)
-            {
-                State = EndpointDetentState.Unlocked;
-                _elapsedSeconds = 0;
-                return State;
+                _tapReleased = _heldSeconds < own.HoldSeconds ? frame.Time : null;
+                State = DetentState.Locked;
             }
 
-            State = EndpointDetentState.Holding;
-            _elapsedSeconds = 0;
+            // Letting go keeps a parked throttle parked, but a neutral throttle never starts a hold.
+            // Half the offset leaves room for the parked value's trip through the game's floats.
+            return Math.Abs(frame.Throttle - parked) <= ParkOffset / 2 ? Hold(frame.Throttle, parked, null) : null;
         }
-        else
+
+        if (State == DetentState.Locked)
         {
-            var delta = input.SimulationTime - _lastSimulationTime;
-            if (delta > 0)
+            if (frame.Time - _tapReleased <= own.DoubleTapSeconds)
             {
-                _elapsedSeconds += delta;
+                State = DetentState.Unlocked;
+                return null;
             }
-        }
-        _lastSimulationTime = input.SimulationTime;
 
-        // Simulation timestamps are commonly single-precision Unity values; the tiny
-        // tolerance makes an exact configured dwell deterministic at its boundary.
-        // A zero hold has no detent to wait at, so it releases even when holds do not.
-        if ((_holdReleases || _holdDurationSeconds <= 0) && _elapsedSeconds + 1e-12 >= _holdDurationSeconds)
+            State = DetentState.Holding;
+            _holdStart = frame.Time;
+        }
+
+        _heldSeconds = frame.Time - _holdStart;
+        if (own.HoldReleases && _heldSeconds >= own.HoldSeconds)
         {
-            State = EndpointDetentState.Unlocked;
-            _elapsedSeconds = 0;
+            State = DetentState.Unlocked;
+            return null;
         }
 
-        return State;
+        return Hold(frame.Throttle, parked, own.HoldReleases ? HeldDetent.Percent(_heldSeconds, own.HoldSeconds) : null);
     }
 
-    /// <summary>Clears a pending hold, an unlocked latch, and an armed double tap.</summary>
-    public void Reset()
+    /// <summary>Drops a hold or an armed double tap. A detent the player already passed stays open.</summary>
+    public void CancelHold()
     {
-        State = EndpointDetentState.Locked;
-        _tapReleaseTime = double.NaN;
-        _elapsedSeconds = 0;
-    }
-
-    /// <summary>Clears a pending hold or an armed double tap, keeping an unlocked latch.</summary>
-    public void CancelPendingHold()
-    {
-        if (State == EndpointDetentState.Holding || !double.IsNaN(_tapReleaseTime))
+        if (State is DetentState.Locked or DetentState.Holding)
         {
-            Reset();
+            Lock();
         }
     }
+
+    private void Lock()
+    {
+        State = DetentState.Locked;
+        _tapReleased = null;
+    }
+
+    /// <summary>A throttle caught short of the parked position, within the endpoint epsilon, stays where it is.</summary>
+    private HeldDetent Hold(double throttle, double parked, int? percent) => outward < 0
+        ? new(Math.Max(throttle, parked), IdleLabel, percent)
+        : new(Math.Min(throttle, parked), AfterburnerLabel, percent);
 }
