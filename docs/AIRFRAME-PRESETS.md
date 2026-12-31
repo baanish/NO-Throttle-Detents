@@ -150,8 +150,8 @@ airbrakes, and both matching nozzles.
    preset or custom profile. For an aircraft without either, it scans for
    systems declared by the throttle gauge. A zero count can mean the system
    was not scanned, so check the aircraft or bundle before recording it.
-2. Add the preset to `AirframePresetCatalog` and a focused test in
-   `tests/NuclearOptionDetents.Tests/Program.cs`.
+2. Add the preset to `AirframePresetCatalog` and to the table in
+   `tests/NuclearOptionDetents.Tests/AircraftTests.cs`.
 3. Add a row above with its evidence, run `pwsh ./build/Build.ps1`, and
    flight-check each detent the preset enables. Record the check in the
    release's changelog entry.

@@ -2,16 +2,27 @@
 
 The mod adds a Harmony postfix to the local pilot's throttle method,
 `PilotPlayerState.PlayerThrottleAxis1Controls()`. After the game updates the
-throttle each frame, `RuntimeController.ObserveThrottle` decides whether a
-detent applies. It applies sensitivity first, checks custom dry stops, then
-updates the endpoint detents. It publishes the resulting public throttle
-and private `simulatedThrottle` together. A hold parks both just inside the
-stop, so input cannot build up behind it. When the hold completes, the game
-can move past the stop again.
+throttle each frame, `DetentController.ObserveThrottle` reads everything the
+decision needs into one `ThrottleFrame`. `ThrottleDetents.Update` applies
+sensitivity first, checks custom detents, then updates the endpoint detents.
+The controller publishes the resulting public throttle and private
+`simulatedThrottle` together. A hold parks both just inside the stop, so input
+cannot build up behind it. When the hold completes, the game can move past the
+stop again.
 
 Two smaller patches support that one. A postfix on `PlayerControls()` cancels
 a pending hold on frames where the throttle method did not run, and a prefix
 on `LeaveState()` resets everything when the pilot leaves the seat.
+
+The source has three parts:
+
+- `Core` decides what the throttle does. It holds no game types. A
+  `SeatedAircraft` is everything known about the aircraft the player flies,
+  and it is thrown away when the player leaves the seat.
+- `Game` reads and writes the game: the patches, the controller, the live
+  parts, the HUD label, and Network Validation.
+- `Config` holds the settings and the saved aircraft profiles. Settings are
+  read every frame, so a change applies in flight.
 
 ## A detent needs the local pilot, matching parts, and incremental input
 
@@ -33,12 +44,13 @@ networking, damage, weapons, and aircraft definitions stay vanilla. While Auto
 Hover is on, the observer tracks the accumulator without changing it, and
 turning Auto Hover off starts both detents locked.
 
-## Each endpoint detent is a three-state machine
+## Each endpoint detent locks, holds, and unlocks
 
-`EndpointDetent` moves between `Locked`, `Holding`, and `Unlocked`. A hold
-starts when the throttle is at the boundary and the player commands past it.
-Any throttle input that moves the throttle counts as a command: an axis
-magnitude above 0.1, the game's own deadzone.
+`EndpointDetent` moves between `Locked`, `Holding`, and `Unlocked`, or is
+`Off` while it does not apply. A hold starts when the throttle is at the
+boundary and the player commands past it. Any throttle input that moves the
+throttle counts as a command: an axis magnitude above 0.1, the game's own
+deadzone.
 
 The command must stay active for the configured dwell. The dwell accumulates
 elapsed simulation time, not frames. Release, an opposite command, Axis
@@ -58,13 +70,13 @@ throttle through on the first push.
 
 Once unlocked, the detent lets the throttle pass until it moves
 `ResetHysteresis` back from the boundary, which locks it again. Scene,
-aircraft, and mode changes reset both detents. The state machine holds no
-game references, so `tests/NuclearOptionDetents.Tests` exercises it without
-the game.
+aircraft, and mode changes reset both detents. `Core` holds no game
+references, so `tests/NuclearOptionDetents.Tests` exercises it without the
+game.
 
 ## The parked throttle sits 0.0001 inside the boundary
 
-`ThrottleBoundaryHold` parks the throttle `0.0001` above idle or `0.0001`
+`EndpointDetent` parks the throttle `0.0001` above idle or `0.0001`
 below the preset's upper boundary. The offset survives the game's
 half-precision network throttle value and stays inside the vanilla
 changeover, so the aircraft's own airbrake, split-surface, engine, and
@@ -155,11 +167,16 @@ local aircraft and one selected remote at 10 Hz
 
 ## Failures leave the game vanilla
 
-The patch installer resolves the methods and fields listed in
-[COMPATIBILITY.md](COMPATIBILITY.md). If one is missing, the affected feature
-reports unavailable and its vanilla path runs unchanged. The load line in
-`BepInEx\LogOutput.log` states the throttle patch status. A runtime exception
-resets the detent state and is logged once per operation.
+The build publicizes its reference to the game's assembly, so the code reads
+the private members listed in [COMPATIBILITY.md](COMPATIBILITY.md) directly and
+a renamed one is a compile error. In an installed game, the runtime looks a
+member up when it compiles the method that uses it. The plugin compiles
+`DetentController` before it patches anything, so a member the throttle needs
+and a game update removed leaves the throttle vanilla. Everything else fails
+alone: an endpoint whose parts cannot be read stays vanilla, and the HUD label
+or Network Validation stops. The load line in `BepInEx\LogOutput.log` states the
+throttle patch status. A runtime exception resets the detent state and is
+logged once per operation.
 
 Debug logging records aircraft attachment, capability scans, lifecycle resets,
 and changes to the throttle input device. Network Validation records
